@@ -280,6 +280,14 @@ const SCENES = {
     dumbbell(ctx, hand, 0, 0.85);
     return P(226, G - 92);
   },
+  calf_raise(ctx, p, hl) {
+    ctx.fillStyle = INK.frame; ctx.fillRect(161, G - 11, 34, 12);
+    const ank = P(lerp(158, 155, p), lerp(G - 24, G - 8, p)), hip = P(ank.x - 1, ank.y - 75.5), sh = P(hip.x + 2, hip.y - 50), hand = P(sh.x, sh.y + 49);
+    drawSide(ctx, { sh, hip, head: P(hip.x + 5, hip.y - 67), legN: { knee: ik(hip, ank, TH, SK, 1, 0), ank, toe: P(168, G - 14) },
+      armN: { el: P(sh.x - 1, sh.y + UA), hand } }, hl, { calf: 1 });
+    dumbbell(ctx, hand, 0, 0.85);
+    return P(226, G - 92);
+  },
   hip_thrust(ctx, p, hl) {
     mat(ctx, 66, 222);
     const hip = P(lerp(147, 149, p), lerp(G - 42, G - 12, p)), dy = G - 12 - hip.y, sh = P(hip.x - Math.sqrt(2500 - dy * dy), G - 12);
