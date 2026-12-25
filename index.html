@@ -170,14 +170,22 @@
     #foodQuick h4 { margin: 14px 0 8px; } #foodQuick h4:first-child { margin-top: 0; }
     .food-chips { display: flex; flex-wrap: wrap; gap: 8px; }
     .food-chip { border: 1px solid var(--linha); background: var(--quadro); padding: 10px 12px; border-radius: 12px; font-size: 14px; text-align: left; }
-    .food-chip b { color: var(--verde); white-space: nowrap; }
+    .food-chip small { display: block; font-size: 13px; color: var(--apagado); }
+    .food-chip b { color: var(--verde); }
     .food-chip:active { background: var(--linha); }
     .food-right { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
     .food-del { border: 0; background: none; color: var(--apagado); font-size: 22px; line-height: 1; padding: 6px 8px; margin: -6px -8px -6px 0; }
-    .food-form { display: grid; grid-template-columns: 1fr 84px; gap: 8px; }
+    .food-form { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    #foodName { grid-column: 1 / -1; }
+    .food-form .field-input, .weight-form .field-input { margin-top: 0; }
+    .weight-form { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin: 12px 0 6px; }
+    .food-total.kcal { margin-top: 14px; }
+    .food-total.kcal strong, #weightAvg strong { font-size: 22px; }
+    #kcalBar { background: var(--amarelo); }
+    .food-goals .food-goal { margin-top: 8px; }
     .food-form .btn-timer-sub { grid-column: 1 / -1; }
     .food-goal { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-    .food-goal input { width: 90px; margin: 0; }
+    .food-goal input { width: 118px; margin: 0; }
     @media (max-width: 480px) { .brand-sub { display: none; } .brand-title { font-size: 17px; white-space: nowrap; } .header-top { gap: 6px; } .header-actions .btn-pill { padding: 8px 10px; } }
     @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
   </style>
@@ -270,7 +278,7 @@
   <div id="foodModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Comida">
     <div class="modal-card">
       <div class="modal-head">
-        <h3>Proteína de hoje</h3>
+        <h3>Comida de hoje</h3>
         <button type="button" id="closeFoodBtn" class="modal-close" aria-label="Fechar">&times;</button>
       </div>
       <div class="modal-body">
@@ -278,18 +286,39 @@
           <div id="foodTotal" class="food-total" aria-live="polite"></div>
           <div class="food-track"><div id="foodBar"></div></div>
           <p id="foodLeft"></p>
+          <div id="kcalTotal" class="food-total kcal" aria-live="polite"></div>
+          <div id="kcalTrack" class="food-track"><div id="kcalBar"></div></div>
+          <p id="kcalLeft"></p>
         </div>
         <div id="foodQuick"></div>
         <form id="foodForm" class="food-form" novalidate>
           <input id="foodName" class="field-input" type="text" maxlength="60" placeholder="Outro alimento" aria-label="Outro alimento" />
-          <input id="foodGrams" class="field-input" type="number" inputmode="numeric" min="1" max="200" placeholder="g" aria-label="Gramas de proteína" />
+          <input id="foodGrams" class="field-input" type="number" inputmode="numeric" min="0" max="200" placeholder="Proteína (g)" aria-label="Gramas de proteína" />
+          <input id="foodKcal" class="field-input" type="number" inputmode="numeric" min="0" max="3000" placeholder="Calorias" aria-label="Calorias" />
           <button type="submit" class="btn-timer-sub">Adicionar</button>
         </form>
         <div class="modal-box"><h4>Hoje</h4><div id="foodList"></div><p id="foodAvg"></p></div>
-        <label class="food-goal">Meta por dia (g)
-          <input id="foodGoal" class="field-input" type="number" inputmode="numeric" min="40" max="300" />
-        </label>
-        <div class="modal-box"><p>Valores aproximados por porção pronta. Ajuste pelo rótulo quando tiver.</p></div>
+        <div class="modal-box">
+          <h4>Peso</h4>
+          <div id="weightAvg" class="food-total"></div>
+          <p id="weightMsg" role="status"></p>
+          <form id="weightForm" class="weight-form" novalidate>
+            <input id="weightInput" class="field-input" type="text" inputmode="decimal" maxlength="6" placeholder="Peso de hoje (kg)" aria-label="Peso de hoje em kg" />
+            <button type="submit" class="btn-timer-sub">Salvar</button>
+          </form>
+          <div id="weightList"></div>
+        </div>
+        <div class="modal-box food-goals">
+          <h4>Metas por dia</h4>
+          <label class="food-goal">Proteína (g)
+            <input id="foodGoal" class="field-input" type="number" inputmode="numeric" min="40" max="300" />
+          </label>
+          <label class="food-goal">Calorias (opcional)
+            <input id="foodGoalK" class="field-input" type="number" inputmode="numeric" min="1500" max="6000" placeholder="Sem meta" />
+          </label>
+          <p id="goalKNote" role="status"></p>
+        </div>
+        <div class="modal-box"><p>Valores aproximados por porção pronta. Óleo, molho e tamanho da porção mudam bastante as calorias.</p></div>
       </div>
     </div>
   </div>
@@ -332,7 +361,7 @@
     </div>
   </div>
 
-  <script src="figuras.js?v=5"></script>
-  <script src="app.js?v=5"></script>
+  <script src="figuras.js?v=6"></script>
+  <script src="app.js?v=6"></script>
 </body>
 </html>
