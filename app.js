@@ -309,7 +309,7 @@
     // ---------- Figuras ----------
     // Bonecos articulados com ossos de tamanho fixo, desenhados num quadro virtual de 320 x 230.
     const VW = 320, VH = 230, G = 204, UA = 26, FA = 24, TH = 38, SK = 38;
-    const INK = { near: '#ece9e1', far: '#8b8a84', edge: '#101113', iron: '#6f747c', ironLight: '#a3a8af', floor: '#3a3d42', mat: '#2b2e33' };
+    const INK = { near: '#d2d2cf', far: '#adada9', edge: '#48484a', pad: '#2e2e30', frame: '#9a9b9e', floor: '#bdbcb6', mat: '#9fb3bf', shorts: '#3a3a3c', shortsFar: '#2b2b2d' };
     const P = (x, y) => ({ x, y });
     const lerp = (a, b, t) => a + (b - a) * t;
     const mix = (a, b, t) => P(lerp(a.x, b.x, t), lerp(a.y, b.y, t));
@@ -338,55 +338,102 @@
     }
     function dumbbell(ctx, c, ang = 0, s = 1) {
       ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(ang); ctx.scale(s, s);
-      ctx.fillStyle = INK.ironLight; ctx.fillRect(-11, -2, 22, 4);
-      ctx.fillStyle = INK.iron;
-      [-14, 8].forEach(x => { ctx.beginPath(); ctx.rect(x, -8.5, 6, 17); ctx.fill(); edge(ctx); });
+      ctx.fillStyle = '#8d8e90'; ctx.fillRect(-10, -1.8, 20, 3.6);
+      ctx.fillStyle = INK.pad;
+      [[-15, 5, 9.5], [-19, 4, 7.5], [10, 5, 9.5], [15, 4, 7.5]].forEach(([x, w, h]) => ctx.fillRect(x, -h, w, h * 2));
       ctx.restore();
     }
     // Halter visto de ponta
-    function plate(ctx, c, r = 8) { dot(ctx, c, r, INK.iron); dot(ctx, c, r * 0.36, INK.ironLight, false); }
+    function plate(ctx, c, r = 8) { dot(ctx, c, r, INK.pad, false); dot(ctx, c, r * 0.58, '#55565a', false); dot(ctx, c, r * 0.24, '#a3a4a6', false); }
     function mat(ctx, x1, x2) { ctx.fillStyle = INK.mat; ctx.fillRect(x1, G - 3, x2 - x1, 4); }
 
-    // Boneco de perfil. j: head, sh, hip, face [x, y], armN/armF { el, hand }, legN/legF { knee, ank, toe }
-    function drawSide(ctx, j, hl, on = {}) {
-      const seg = (a, b, r1, r2, col, key) => { bone(ctx, a, b, r1, r2, col); if (on[key]) bone(ctx, a, b, r1, r2, hl, false); };
-      const arm = (s, col) => { if (s) { seg(j.sh, s.el, 5.4, 4.6, col, 'arm'); seg(s.el, s.hand, 4.4, 3.6, col); } };
-      const leg = (s, col) => {
-        if (!s) return;
-        seg(j.hip, s.knee, 7.8, 6, col, 'thigh'); seg(s.knee, s.ank, 5.6, 4, col);
-        bone(ctx, s.ank, s.toe || P(s.ank.x + 11, s.ank.y + 3), 3.8, 2.8, col);
-      };
-      arm(j.armF, INK.far); if (j.farGear) j.farGear(); leg(j.legF, INK.far);
-      bone(ctx, j.sh, j.head, 4.5, 4.5, INK.near); bone(ctx, j.sh, j.hip, 10.5, 9.5, INK.near); dot(ctx, j.head, 10.5, INK.near);
-      const len = Math.hypot(j.hip.x - j.sh.x, j.hip.y - j.sh.y), ux = (j.hip.x - j.sh.x) / len, uy = (j.hip.y - j.sh.y) / len;
-      const f = j.face || [1, 0]; let nx = -uy, ny = ux; if (nx * f[0] + ny * f[1] < 0) { nx = -nx; ny = -ny; }
-      const patch = (key, along, across, ra, rb) => {
-        if (!on[key]) return;
-        ctx.fillStyle = hl; ctx.beginPath();
-        ctx.ellipse(j.sh.x + ux * along + nx * across, j.sh.y + uy * along + ny * across, ra, rb, Math.atan2(uy, ux), 0, Math.PI * 2); ctx.fill();
-      };
-      patch('chest', 10, 4.5, 11, 5.5); patch('back', 17, -4.5, 16, 5.5); patch('abs', 33, 4.5, 13, 5); patch('glute', len, -2.5, 8.5, 8);
-      leg(j.legN, INK.near); arm(j.armN, INK.near);
+    // Membro com volume de músculo: f e k engrossam cada lado no meio do segmento.
+    function limb(ctx, a, b, r1, r2, color, red, f = 0, k = 0, outlined = true) {
+      const ang = Math.atan2(b.y - a.y, b.x - a.x), nx = Math.sin(ang), ny = -Math.cos(ang);
+      const mx = lerp(a.x, b.x, 0.42), my = lerp(a.y, b.y, 0.42), rm = (r1 + r2) / 2;
+      ctx.beginPath(); ctx.moveTo(a.x + nx * r1, a.y + ny * r1);
+      ctx.quadraticCurveTo(mx + nx * (rm + f * 2), my + ny * (rm + f * 2), b.x + nx * r2, b.y + ny * r2);
+      ctx.arc(b.x, b.y, r2, ang - Math.PI / 2, ang + Math.PI / 2);
+      ctx.quadraticCurveTo(mx - nx * (rm + k * 2), my - ny * (rm + k * 2), a.x - nx * r1, a.y - ny * r1);
+      ctx.arc(a.x, a.y, r1, ang + Math.PI / 2, ang + Math.PI * 1.5);
+      ctx.closePath(); ctx.fillStyle = color; ctx.fill(); if (red) { ctx.fillStyle = red; ctx.fill(); } if (outlined) edge(ctx);
+    }
+    function ball(ctx, c, r, color, red) { dot(ctx, c, r, color, false); if (red) dot(ctx, c, r, red, false); ctx.beginPath(); ctx.arc(c.x, c.y, r, 0, Math.PI * 2); edge(ctx); }
+    function blob(ctx, x, y, ra, rb, rot, color) { ctx.fillStyle = color; ctx.beginPath(); ctx.ellipse(x, y, ra, rb, rot, 0, Math.PI * 2); ctx.fill(); }
+    function crease(ctx, pts) {
+      ctx.strokeStyle = 'rgba(72,72,74,0.45)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(pts[0], pts[1]);
+      if (pts.length === 4) ctx.lineTo(pts[2], pts[3]); else ctx.quadraticCurveTo(pts[2], pts[3], pts[4], pts[5]);
+      ctx.stroke();
     }
 
-    // Boneco de frente ou de costas. j: sy (ombros), hy (quadril), handL/R, footL/R, bend [x, y]
-    function drawFront(ctx, cx, j, hl, on = {}) {
-      const b = j.bend || [1, 0.5];
+    // Boneco de perfil. j: head, sh, hip, face [x, y], armN/armF { el, hand }, legN/legF { knee, ank, toe }
+    function drawSide(ctx, j, red, on = {}) {
+      const f = j.face || [1, 0];
+      const seg = (a, b, r1, r2, col, hl, fr, bk, outlined) => {
+        const ang = Math.atan2(b.y - a.y, b.x - a.x), front = Math.sin(ang) * f[0] - Math.cos(ang) * f[1] >= 0;
+        limb(ctx, a, b, r1, r2, col, hl, front ? fr : bk, front ? bk : fr, outlined);
+      };
+      const arm = (s, col) => {
+        if (!s) return;
+        seg(j.sh, s.el, 5.8, 4.8, col, on.arm && red, 2.2, 2.2);
+        seg(s.el, s.hand, 4.6, 3.4, col, null, 1.2, 1.2); ball(ctx, s.hand, 3.9, col);
+        ball(ctx, j.sh, 7, col, on.delt && red);
+      };
+      const leg = (s, col, shorts) => {
+        if (!s) return;
+        bone(ctx, s.ank, s.toe || P(s.ank.x + 12, s.ank.y + 3), 4.2, 3.2, col);
+        seg(s.knee, s.ank, 6, 4, col, null, 0.5, 3);
+        seg(j.hip, s.knee, 8.6, 6.4, col, on.thigh && red, 2.6, 1.8);
+        seg(j.hip, mix(j.hip, s.knee, 0.42), 9.4, 8.4, shorts, null, 1, 0.6, false);
+      };
+      arm(j.armF, INK.far); if (j.farGear) j.farGear(); leg(j.legF, INK.far, INK.shortsFar);
+      seg(j.sh, j.head, 5, 5, INK.near, null, 0, 0);
+      seg(j.sh, j.hip, 11, 9.5, INK.near, null, 2, 1);
+      const len = Math.hypot(j.hip.x - j.sh.x, j.hip.y - j.sh.y), ux = (j.hip.x - j.sh.x) / len, uy = (j.hip.y - j.sh.y) / len;
+      let nx = -uy, ny = ux; if (nx * f[0] + ny * f[1] < 0) { nx = -nx; ny = -ny; }
+      const rot = Math.atan2(uy, ux), at = (along, across) => [j.sh.x + ux * along + nx * across, j.sh.y + uy * along + ny * across];
+      ball(ctx, j.head, 10, INK.near);
+      if (on.chest) blob(ctx, ...at(10, 6), 11, 5.5, rot, red);
+      if (on.back) blob(ctx, ...at(18, -5), 16, 5.5, rot, red);
+      if (on.abs) blob(ctx, ...at(34, 5.5), 11, 4.5, rot, red);
+      dot(ctx, j.hip, 10.2, INK.shorts, false); seg(j.hip, mix(j.hip, j.sh, 0.17), 10, 10.4, INK.shorts, null, 0, 0, false);
+      leg(j.legN, INK.near, INK.shorts);
+      if (on.glute) blob(ctx, ...at(len + 1, -4), 7, 6.5, rot, red);
+      arm(j.armN, INK.near);
+    }
+
+    // Boneco de frente ou de costas. j: sy (ombros), hy (quadril), handL/R, footL/R, bend [x, y], back
+    function drawFront(ctx, cx, j, red, on = {}) {
+      const b = j.bend || [1, 0.5], sy = j.sy, hy = j.hy;
       [-1, 1].forEach(s => {
-        const hip = P(cx + s * 9, j.hy), ft = s < 0 ? j.footL : j.footR, knee = P((hip.x + ft.x) / 2 + s * 1.5, (hip.y + ft.y) / 2);
-        bone(ctx, hip, knee, 8, 6.2, INK.near); bone(ctx, knee, ft, 5.8, 4.2, INK.near);
-        bone(ctx, ft, P(ft.x + s * 3, ft.y + 3), 4.4, 4, INK.near);
+        const hip = P(cx + s * 9.5, hy), ft = s < 0 ? j.footL : j.footR, knee = P((hip.x + ft.x) / 2 + s * 1.5, (hip.y + ft.y) / 2);
+        bone(ctx, ft, P(ft.x + s * 3, ft.y + 3), 4.6, 4.2, INK.near);
+        limb(ctx, knee, ft, 6, 4.2, INK.near, null, s < 0 ? 2.4 : 0.4, s < 0 ? 0.4 : 2.4);
+        limb(ctx, hip, knee, 8.8, 6.4, INK.near, null, s < 0 ? 2.4 : 0.8, s < 0 ? 0.8 : 2.4);
       });
-      ctx.fillStyle = INK.near; ctx.beginPath();
-      ctx.moveTo(cx - 24, j.sy - 1); ctx.quadraticCurveTo(cx, j.sy - 9, cx + 24, j.sy - 1);
-      ctx.lineTo(cx + 15, j.hy + 5); ctx.quadraticCurveTo(cx, j.hy + 12, cx - 15, j.hy + 5); ctx.closePath(); ctx.fill(); edge(ctx);
-      bone(ctx, P(cx, j.sy - 6), P(cx, j.sy - 14), 4.5, 4.5, INK.near); dot(ctx, P(cx, j.sy - 22), 10.5, INK.near);
-      if (on.lats) [-1, 1].forEach(s => { ctx.fillStyle = hl; ctx.beginPath(); ctx.ellipse(cx + s * 12, j.sy + 20, 7, 16, -s * 0.22, 0, Math.PI * 2); ctx.fill(); });
+      ctx.beginPath(); ctx.moveTo(cx - 7, sy - 10);
+      ctx.quadraticCurveTo(cx - 14, sy - 5, cx - 25, sy - 2); ctx.quadraticCurveTo(cx - 28, sy + 16, cx - 19, sy + 27);
+      ctx.quadraticCurveTo(cx - 13, sy + 38, cx - 15, hy - 3); ctx.lineTo(cx + 15, hy - 3);
+      ctx.quadraticCurveTo(cx + 13, sy + 38, cx + 19, sy + 27); ctx.quadraticCurveTo(cx + 28, sy + 16, cx + 25, sy - 2);
+      ctx.quadraticCurveTo(cx + 14, sy - 5, cx + 7, sy - 10); ctx.closePath(); ctx.fillStyle = INK.near; ctx.fill(); edge(ctx);
+      if (on.lats) [-1, 1].forEach(s => blob(ctx, cx + s * 14, sy + 17, 7.5, 15, -s * 0.25, red));
+      if (j.back) {
+        crease(ctx, [cx, sy - 4, cx, hy - 6]);
+        [-1, 1].forEach(s => crease(ctx, [cx + s * 5, sy + 2, cx + s * 14, sy + 8, cx + s * 9, sy + 20]));
+      } else {
+        [-1, 1].forEach(s => crease(ctx, [cx + s * 2, sy + 14, cx + s * 12, sy + 18, cx + s * 21, sy + 9]));
+        crease(ctx, [cx, sy + 4, cx, hy - 8]);
+        [22, 30].forEach(y => crease(ctx, [cx - 8, sy + y, cx + 8, sy + y]));
+      }
+      ctx.beginPath(); ctx.moveTo(cx - 16, hy - 7); ctx.lineTo(cx + 16, hy - 7); ctx.lineTo(cx + 20, hy + 22); ctx.lineTo(cx + 2, hy + 24);
+      ctx.lineTo(cx, hy + 12); ctx.lineTo(cx - 2, hy + 24); ctx.lineTo(cx - 20, hy + 22); ctx.closePath(); ctx.fillStyle = INK.shorts; ctx.fill(); edge(ctx);
+      limb(ctx, P(cx, sy - 6), P(cx, sy - 15), 5.5, 5.5, INK.near);
+      ctx.beginPath(); ctx.ellipse(cx, sy - 24, 9.5, 11, 0, 0, Math.PI * 2); ctx.fillStyle = INK.near; ctx.fill(); edge(ctx);
       [-1, 1].forEach(s => {
-        const sh = P(cx + s * 21, j.sy + 2), hand = s < 0 ? j.handL : j.handR, el = ik(sh, hand, UA, FA, s * b[0], b[1]);
-        bone(ctx, sh, el, 5.6, 4.6, INK.near); if (on.arm) bone(ctx, sh, el, 5.6, 4.6, hl, false);
-        bone(ctx, el, hand, 4.4, 3.6, INK.near);
-        if (on.delt) dot(ctx, sh, 7.5, hl, false);
+        const sh = P(cx + s * 22, sy + 3), hand = s < 0 ? j.handL : j.handR, el = ik(sh, hand, UA, FA, s * b[0], b[1]);
+        limb(ctx, sh, el, 6, 4.8, INK.near, on.arm && red, 2.2, 2.2);
+        limb(ctx, el, hand, 4.8, 3.5, INK.near, null, 1.2, 1.2); ball(ctx, hand, 4, INK.near);
+        ball(ctx, sh, 8, INK.near, on.delt && red);
       });
     }
 
@@ -396,13 +443,13 @@
     }
     function pullup(ctx, p, hl, band) {
       const cx = 160, sy = 50 + p * 25, hy = sy + 48, foot = hy + 60;
-      [-1, 1].forEach(s => bone(ctx, P(cx + s * 76, -20), P(cx + s * 76, 30), 3, 3, INK.iron));
-      bone(ctx, P(cx - 84, 30), P(cx + 84, 30), 3.2, 3.2, INK.ironLight);
+      [-1, 1].forEach(s => bone(ctx, P(cx + s * 76, -20), P(cx + s * 76, 30), 3, 3, INK.frame));
+      bone(ctx, P(cx - 84, 30), P(cx + 84, 30), 3.2, 3.2, INK.pad);
       if (band) {
         ctx.strokeStyle = '#d9822b'; ctx.lineWidth = 3.5; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(cx - 6, 32);
         ctx.bezierCurveTo(cx - 52, 60, cx - 40, foot - 10, cx, foot + 9); ctx.bezierCurveTo(cx + 40, foot - 10, cx + 52, 60, cx + 6, 32); ctx.stroke();
       }
-      drawFront(ctx, cx, { sy, hy, handL: P(cx - 37, 30), handR: P(cx + 37, 30), footL: P(cx - 5, foot), footR: P(cx + 6, foot), bend: [1, 0.7] }, hl, { lats: 1, arm: 1 });
+      drawFront(ctx, cx, { sy, hy, handL: P(cx - 37, 30), handR: P(cx + 37, 30), footL: P(cx - 5, foot), footR: P(cx + 6, foot), bend: [1, 0.7], back: true }, hl, { lats: 1, arm: 1 });
       return P(cx + 108, 112);
     }
 
@@ -412,7 +459,7 @@
       pullup_free: (ctx, p, hl) => pullup(ctx, p, hl, false),
       shoulder_press(ctx, p, hl) {
         const cx = 160, sy = 78, hand = s => P(cx + s * lerp(26, 41, p), lerp(sy - 44, sy - 4, p));
-        drawFront(ctx, cx, { sy, hy: 128, handL: hand(-1), handR: hand(1), footL: P(cx - 12, G - 4), footR: P(cx + 12, G - 4), bend: [1, 0.6] }, hl, { delt: 1, arm: 1 });
+        drawFront(ctx, cx, { sy, hy: 128, handL: hand(-1), handR: hand(1), footL: P(cx - 12, G - 4), footR: P(cx + 12, G - 4), bend: [1, 0.6], back: true }, hl, { delt: 1, arm: 1 });
         dumbbell(ctx, hand(-1), 0, 0.85); dumbbell(ctx, hand(1), 0, 0.85);
         return P(cx + 96, 62);
       },
@@ -430,8 +477,8 @@
         const el2 = P(R.sh.x + 6, R.sh.y - 25), t2 = p * 2.1;
         R.armN = { el: el2, hand: P(el2.x - Math.sin(t2) * FA, el2.y - Math.cos(t2) * FA) };
         drawSide(ctx, R, hl, { arm: 1 }); plate(ctx, R.armN.hand, 6.5);
-        ctx.fillStyle = '#a5a49c'; ctx.font = '600 11px system-ui, sans-serif'; ctx.textAlign = 'center';
-        ctx.fillText('Rosca direta', 98, G + 19); ctx.fillText('Tríceps francês', 228, G + 19);
+        ctx.fillStyle = '#5c5e62'; ctx.font = '600 11px system-ui, sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText('Rosca direta', 98, 13); ctx.fillText('Tríceps francês', 228, 13);
         return null;
       },
       bench_flat(ctx, p, hl) {
@@ -444,9 +491,9 @@
         return P(152, G - 62);
       },
       bench_incline(ctx, p, hl) {
-        bone(ctx, P(110, G - 2), P(196, G - 2), 2.5, 2.5, INK.iron);
-        bone(ctx, P(128, G - 48), P(128, G - 2), 2.5, 2.5, INK.iron); bone(ctx, P(178, G - 31), P(178, G - 2), 2.5, 2.5, INK.iron);
-        bone(ctx, P(152, G - 31), P(104, G - 65), 3.5, 3.5, INK.ironLight); bone(ctx, P(152, G - 31), P(190, G - 31), 3.5, 3.5, INK.ironLight);
+        bone(ctx, P(110, G - 2), P(196, G - 2), 2.5, 2.5, INK.frame);
+        bone(ctx, P(128, G - 48), P(128, G - 2), 2.5, 2.5, INK.frame); bone(ctx, P(178, G - 31), P(178, G - 2), 2.5, 2.5, INK.frame);
+        bone(ctx, P(152, G - 31), P(104, G - 65), 3.5, 3.5, INK.pad); bone(ctx, P(152, G - 31), P(190, G - 31), 3.5, 3.5, INK.pad);
         const sh = P(117, G - 73), hip = P(158, G - 44), ank = P(202, G - 7);
         const hand = P(lerp(121, 131, p), lerp(G - 121, G - 89, p)), el = mix(P(120, G - 98), P(136, G - 65), p), far = q => P(q.x + 6, q.y - 3);
         drawSide(ctx, { sh, hip, head: P(104, G - 84), face: [0.5, -1], legN: { knee: ik(hip, ank, TH, SK, 0.3, -1), ank },
@@ -463,8 +510,8 @@
         return P(232, G - 58);
       },
       single_row(ctx, p, hl) {
-        bone(ctx, P(102, G - 34), P(102, G - 2), 2.5, 2.5, INK.iron); bone(ctx, P(194, G - 34), P(194, G - 2), 2.5, 2.5, INK.iron);
-        bone(ctx, P(90, G - 36), P(206, G - 36), 3.5, 3.5, INK.ironLight);
+        bone(ctx, P(102, G - 34), P(102, G - 2), 2.5, 2.5, INK.frame); bone(ctx, P(194, G - 34), P(194, G - 2), 2.5, 2.5, INK.frame);
+        bone(ctx, P(90, G - 36), P(206, G - 36), 3.5, 3.5, INK.pad);
         const hip = P(128, G - 81), sh = P(178, G - 84), ank = P(121, G - 5), fh = P(181, G - 43);
         const hand = mix(P(165, G - 62), P(179, G - 37), p);
         drawSide(ctx, { sh, hip, head: P(195, G - 89), face: [0, 1],
@@ -508,13 +555,13 @@
       bike(ctx, p, hl) {
         const cr = P(160, G - 36), a = p * Math.PI * 4, hip = P(134, G - 88), sh = P(164, G - 128), hand = P(200, G - 104);
         const ped = s => P(cr.x + s * Math.cos(a) * 15, cr.y + s * Math.sin(a) * 15);
-        bone(ctx, P(112, G - 3), P(240, G - 3), 3, 3, INK.iron); bone(ctx, cr, P(160, G - 3), 3, 3, INK.iron);
-        ctx.strokeStyle = INK.iron; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(212, G - 31, 23, 0, Math.PI * 2); ctx.stroke(); dot(ctx, P(212, G - 31), 4, INK.ironLight, false);
-        bone(ctx, cr, P(212, G - 31), 3, 3, INK.iron); bone(ctx, cr, P(137, G - 72), 3, 3, INK.iron); bone(ctx, P(212, G - 31), P(198, G - 100), 3, 3, INK.iron);
-        bone(ctx, P(124, G - 76), P(146, G - 76), 3.5, 3, INK.ironLight); bone(ctx, P(192, G - 102), P(206, G - 106), 3, 3, INK.ironLight);
+        bone(ctx, P(112, G - 3), P(240, G - 3), 3, 3, INK.frame); bone(ctx, cr, P(160, G - 3), 3, 3, INK.frame);
+        ctx.strokeStyle = '#6f7074'; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(212, G - 31, 23, 0, Math.PI * 2); ctx.stroke(); dot(ctx, P(212, G - 31), 4, INK.pad, false);
+        bone(ctx, cr, P(212, G - 31), 3, 3, INK.frame); bone(ctx, cr, P(137, G - 72), 3, 3, INK.frame); bone(ctx, P(212, G - 31), P(198, G - 100), 3, 3, INK.frame);
+        bone(ctx, P(124, G - 76), P(146, G - 76), 3.5, 3, INK.pad); bone(ctx, P(192, G - 102), P(206, G - 106), 3, 3, INK.pad);
         const leg = s => { const q = ped(s), ank = P(q.x - 3, q.y - 6); return { knee: ik(hip, ank, TH, SK, 1, -0.6), ank, toe: P(q.x + 9, q.y - 2) }; };
-        bone(ctx, cr, ped(-1), 2, 2, INK.ironLight);
-        drawSide(ctx, { sh, hip, head: P(173, G - 143), legF: leg(-1), farGear: () => bone(ctx, cr, ped(1), 2, 2, INK.ironLight),
+        bone(ctx, cr, ped(-1), 2, 2, INK.pad);
+        drawSide(ctx, { sh, hip, head: P(173, G - 143), legF: leg(-1), farGear: () => bone(ctx, cr, ped(1), 2, 2, INK.pad),
           legN: leg(1), armN: { el: ik(sh, hand, UA, FA, 0, 1), hand } }, hl, { thigh: 1 });
         return null;
       },
@@ -526,21 +573,29 @@
         return null;
       }
     };
-    const STILL = { pullup_band: 0.3, pullup_free: 0.3, bike: 0.07, arm_biset: 0.45, hip_thrust: 0.15, lat_raise: 0.2, shoulder_press: 0.35 };
+    // Posição inicial de cada exercício (0 = topo); os demais começam no fundo.
+    const START = { goblet_squat: 0, rdl: 0, lunge: 0, bench_flat: 0, bench_incline: 0, bike: 0.07, plank: 0.5, arm_biset: 1 };
+    const SINGLE = { bike: 1, plank: 1, arm_biset: 1 };
 
-    function drawExerciseFrame(ctx, w, h, type, p, pulse, isEcc) {
+    // pair: em vez de um boneco animado, mostra lado a lado o início e o fim do movimento.
+    function drawExerciseFrame(ctx, w, h, type, p, pulse, isEcc, pair) {
       ctx.clearRect(0, 0, w, h);
-      const s = Math.min(w / VW, h / VH), rgb = isEcc ? '242,182,50' : '47,191,113';
-      ctx.save(); ctx.translate((w - VW * s) / 2, (h - VH * s) / 2); ctx.scale(s, s); ctx.lineJoin = 'round';
-      ctx.strokeStyle = INK.floor; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-600, G + 1); ctx.lineTo(VW + 600, G + 1); ctx.stroke();
-      const at = (SCENES[type] || SCENES.plank)(ctx, p, `rgba(${rgb},${0.6 + pulse * 0.35})`);
+      const s = Math.min(w / VW, h / VH), scene = SCENES[type] || SCENES.plank, red = `rgba(216,74,47,${0.7 + pulse * 0.28})`;
+      const top = (h - VH * s) / 2, floorY = top + (G + 1) * s;
+      ctx.lineJoin = 'round'; ctx.strokeStyle = INK.floor; ctx.lineWidth = 2 * s; ctx.beginPath(); ctx.moveTo(0, floorY); ctx.lineTo(w, floorY); ctx.stroke();
+      const paint = (center, q, clipX, clipW) => {
+        ctx.save(); ctx.beginPath(); ctx.rect(clipX, 0, clipW, h); ctx.clip();
+        ctx.translate(center - (VW / 2) * s, top); ctx.scale(s, s);
+        const at = scene(ctx, q, red); ctx.restore(); return at;
+      };
+      if (pair) { paint(w * 0.25, p, 0, w / 2); paint(w * 0.75, 1 - p, w / 2, w / 2); return; }
+      const at = paint(w / 2, p, 0, w);
       if (at) {
-        const d = isEcc ? 1 : -1;
-        ctx.strokeStyle = ctx.fillStyle = `rgb(${rgb})`; ctx.lineWidth = 3; ctx.lineCap = 'round';
-        ctx.beginPath(); ctx.moveTo(at.x, at.y - d * 13); ctx.lineTo(at.x, at.y + d * 7); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(at.x, at.y + d * 15); ctx.lineTo(at.x - 7, at.y + d * 5); ctx.lineTo(at.x + 7, at.y + d * 5); ctx.closePath(); ctx.fill();
+        const d = isEcc ? 1 : -1, x = w / 2 + (at.x - VW / 2) * s, y = top + at.y * s;
+        ctx.strokeStyle = ctx.fillStyle = isEcc ? '#c98300' : '#1f9d57'; ctx.lineWidth = 3 * s; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(x, y - d * 13 * s); ctx.lineTo(x, y + d * 7 * s); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(x, y + d * 15 * s); ctx.lineTo(x - 7 * s, y + d * 5 * s); ctx.lineTo(x + 7 * s, y + d * 5 * s); ctx.closePath(); ctx.fill();
       }
-      ctx.restore();
     }
 
     function ensureCanvasAnimation(ex) {
@@ -555,14 +610,14 @@
         resize(height) {
           const rect = canvas.parentElement.getBoundingClientRect();
           const dpr = Math.min(window.devicePixelRatio || 1, 2);
-          const w = Math.max(1, Math.round(rect.width)), h = Math.max(1, Math.round(height || rect.height));
+          const w = Math.max(1, Math.round(rect.width)), h = Math.max(1, Math.round(height || rect.height) - 32);   // a faixa de baixo fica para as etiquetas
           canvas.width = w * dpr; canvas.height = h * dpr;
           canvas.style.width = `${w}px`; canvas.style.height = `${h}px`;
           ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
           this.w = w; this.h = h;
         },
         // Pose parada, mostrada enquanto a animação está fechada.
-        still(height) { this.resize(height); drawExerciseFrame(ctx, this.w, this.h, ex.animType, STILL[ex.animType] ?? 0.55, 0.5, false); },
+        still(height) { this.resize(height); drawExerciseFrame(ctx, this.w, this.h, ex.animType, START[ex.animType] ?? 1, 0.6, false, !SINGLE[ex.animType]); },
         loop(ts) {
           if (!this.visible) { this.rafId = null; return; }
           const dt = Math.min(0.05, (ts - this.lastTs) / 1000);
@@ -714,8 +769,8 @@
           btn.classList.toggle('open', isOpen);
           btn.setAttribute('aria-expanded', isOpen);
           btn.querySelector('.play-tag').textContent = isOpen ? 'Fechar' : 'Ver movimento';
-          if (isOpen) inst.start(240);
-          else { inst.stop(); inst.still(170); }
+          if (isOpen) inst.start(272);
+          else { inst.stop(); inst.still(202); }
         });
       });
 
