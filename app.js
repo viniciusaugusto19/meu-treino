@@ -291,300 +291,256 @@
     const dayTabsEl = document.getElementById('dayTabs');
     const workoutTitleEl = document.getElementById('workoutTitle');
     const progressTextEl = document.getElementById('progressText');
-    const progressBarEl = document.getElementById('progressBar');
+    const progressSegsEl = document.getElementById('progressSegs');
     const exerciseListEl = document.getElementById('exerciseList');
 
     function smoothStep(t) { return t * t * (3 - 2 * t); }
     function evalCycle(u, mode) {
-      if (mode === 'plank') return { p: 0.5 + 0.5 * Math.sin(u * Math.PI * 2), label: 'ISOMETRIA ATIVA', isEcc: false, bar: u };
+      if (mode === 'plank') return { p: 0.5 + 0.5 * Math.sin(u * Math.PI * 2), label: 'Isometria', isEcc: false, bar: u };
       if (mode === 'bike') {
         const fast = u < 0.45;
-        return { p: u, label: fast ? 'RITMO FIRME (30s)' : 'RITMO LEVE (60s)', isEcc: !fast, bar: u };
+        return { p: u, label: fast ? 'Ritmo firme (30s)' : 'Ritmo leve (60s)', isEcc: !fast, bar: u };
       }
-      if (u < 0.52) return { p: smoothStep(u / 0.52), label: 'DESCIDA (3s)', isEcc: true, bar: u / 0.52 };
-      if (u < 0.64) return { p: 1, label: 'PAUSA', isEcc: true, bar: 1 };
-      return { p: smoothStep(1 - (u - 0.64) / 0.36), label: 'SUBIDA (1s)', isEcc: false, bar: (u - 0.64) / 0.36 };
+      if (u < 0.52) return { p: smoothStep(u / 0.52), label: 'Descida (3s)', isEcc: true, bar: u / 0.52 };
+      if (u < 0.64) return { p: 1, label: 'Pausa', isEcc: true, bar: 1 };
+      return { p: smoothStep(1 - (u - 0.64) / 0.36), label: 'Subida (1s)', isEcc: false, bar: (u - 0.64) / 0.36 };
     }
 
-    function drawLimb(ctx, x1, y1, x2, y2, width, color) {
-      ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.restore();
+    // ---------- Figuras ----------
+    // Bonecos articulados com ossos de tamanho fixo, desenhados num quadro virtual de 320 x 230.
+    const VW = 320, VH = 230, G = 204, UA = 26, FA = 24, TH = 38, SK = 38;
+    const INK = { near: '#ece9e1', far: '#8b8a84', edge: '#101113', iron: '#6f747c', ironLight: '#a3a8af', floor: '#3a3d42', mat: '#2b2e33' };
+    const P = (x, y) => ({ x, y });
+    const lerp = (a, b, t) => a + (b - a) * t;
+    const mix = (a, b, t) => P(lerp(a.x, b.x, t), lerp(a.y, b.y, t));
+
+    // Cotovelo ou joelho entre dois pontos; (px, py) diz para que lado a articulação dobra.
+    function ik(a, c, l1, l2, px, py) {
+      const dx = c.x - a.x, dy = c.y - a.y;
+      const d = Math.max(Math.abs(l1 - l2) + 0.01, Math.min(l1 + l2 - 0.01, Math.hypot(dx, dy) || 0.01));
+      const base = Math.atan2(dy, dx), off = Math.acos((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d));
+      const o1 = P(a.x + Math.cos(base + off) * l1, a.y + Math.sin(base + off) * l1);
+      const o2 = P(a.x + Math.cos(base - off) * l1, a.y + Math.sin(base - off) * l1);
+      return (o1.x - a.x) * px + (o1.y - a.y) * py >= (o2.x - a.x) * px + (o2.y - a.y) * py ? o1 : o2;
     }
-    function drawJoint(ctx, x, y, r, color) {
-      ctx.save(); ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+    function edge(ctx) { ctx.strokeStyle = INK.edge; ctx.lineWidth = 1.4; ctx.stroke(); }
+    function bone(ctx, a, b, r1, r2, color, outlined = true) {
+      const ang = Math.atan2(b.y - a.y, b.x - a.x), nx = Math.sin(ang), ny = -Math.cos(ang);
+      ctx.fillStyle = color; ctx.beginPath();
+      ctx.moveTo(a.x + nx * r1, a.y + ny * r1); ctx.lineTo(b.x + nx * r2, b.y + ny * r2);
+      ctx.arc(b.x, b.y, r2, ang - Math.PI / 2, ang + Math.PI / 2);
+      ctx.lineTo(a.x - nx * r1, a.y - ny * r1);
+      ctx.arc(a.x, a.y, r1, ang + Math.PI / 2, ang + Math.PI * 1.5);
+      ctx.closePath(); ctx.fill(); if (outlined) edge(ctx);
     }
-    function drawDumbbell(ctx, x, y, angle = 0, scale = 1) {
-      ctx.save(); ctx.translate(x, y); ctx.rotate(angle); ctx.scale(scale, scale);
-      ctx.fillStyle = '#94a3b8'; ctx.fillRect(-13, -2.5, 26, 5);
-      ctx.fillStyle = '#334155'; ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 1.2;
-      [-12, 12].forEach(ox => { ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(ox - 5, -9, 10, 18, 3); else ctx.rect(ox - 5, -9, 10, 18); ctx.fill(); ctx.stroke(); });
+    function dot(ctx, c, r, color, outlined = true) {
+      ctx.fillStyle = color; ctx.beginPath(); ctx.arc(c.x, c.y, r, 0, Math.PI * 2); ctx.fill(); if (outlined) edge(ctx);
+    }
+    function dumbbell(ctx, c, ang = 0, s = 1) {
+      ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(ang); ctx.scale(s, s);
+      ctx.fillStyle = INK.ironLight; ctx.fillRect(-11, -2, 22, 4);
+      ctx.fillStyle = INK.iron;
+      [-14, 8].forEach(x => { ctx.beginPath(); ctx.rect(x, -8.5, 6, 17); ctx.fill(); edge(ctx); });
       ctx.restore();
     }
-    function drawGlow(ctx, x, y, rx, ry, color, alpha = 0.55) {
-      ctx.save(); ctx.translate(x, y);
-      const grad = ctx.createRadialGradient(0, 0, 2, 0, 0, Math.max(rx, ry));
-      grad.addColorStop(0, color); grad.addColorStop(1, 'rgba(16,185,129,0)');
-      ctx.globalAlpha = alpha; ctx.fillStyle = grad;
-      ctx.beginPath(); ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+    // Halter visto de ponta
+    function plate(ctx, c, r = 8) { dot(ctx, c, r, INK.iron); dot(ctx, c, r * 0.36, INK.ironLight, false); }
+    function mat(ctx, x1, x2) { ctx.fillStyle = INK.mat; ctx.fillRect(x1, G - 3, x2 - x1, 4); }
+
+    // Boneco de perfil. j: head, sh, hip, face [x, y], armN/armF { el, hand }, legN/legF { knee, ank, toe }
+    function drawSide(ctx, j, hl, on = {}) {
+      const seg = (a, b, r1, r2, col, key) => { bone(ctx, a, b, r1, r2, col); if (on[key]) bone(ctx, a, b, r1, r2, hl, false); };
+      const arm = (s, col) => { if (s) { seg(j.sh, s.el, 5.4, 4.6, col, 'arm'); seg(s.el, s.hand, 4.4, 3.6, col); } };
+      const leg = (s, col) => {
+        if (!s) return;
+        seg(j.hip, s.knee, 7.8, 6, col, 'thigh'); seg(s.knee, s.ank, 5.6, 4, col);
+        bone(ctx, s.ank, s.toe || P(s.ank.x + 11, s.ank.y + 3), 3.8, 2.8, col);
+      };
+      arm(j.armF, INK.far); if (j.farGear) j.farGear(); leg(j.legF, INK.far);
+      bone(ctx, j.sh, j.head, 4.5, 4.5, INK.near); bone(ctx, j.sh, j.hip, 10.5, 9.5, INK.near); dot(ctx, j.head, 10.5, INK.near);
+      const len = Math.hypot(j.hip.x - j.sh.x, j.hip.y - j.sh.y), ux = (j.hip.x - j.sh.x) / len, uy = (j.hip.y - j.sh.y) / len;
+      const f = j.face || [1, 0]; let nx = -uy, ny = ux; if (nx * f[0] + ny * f[1] < 0) { nx = -nx; ny = -ny; }
+      const patch = (key, along, across, ra, rb) => {
+        if (!on[key]) return;
+        ctx.fillStyle = hl; ctx.beginPath();
+        ctx.ellipse(j.sh.x + ux * along + nx * across, j.sh.y + uy * along + ny * across, ra, rb, Math.atan2(uy, ux), 0, Math.PI * 2); ctx.fill();
+      };
+      patch('chest', 10, 4.5, 11, 5.5); patch('back', 17, -4.5, 16, 5.5); patch('abs', 33, 4.5, 13, 5); patch('glute', len, -2.5, 8.5, 8);
+      leg(j.legN, INK.near); arm(j.armN, INK.near);
     }
-    function drawArrow(ctx, x, y, dx, dy, color) {
-      ctx.save(); const len = Math.hypot(dx, dy) || 1; const ux = dx / len, uy = dy / len;
-      const ex = x + dx, ey = y + dy;
-      ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 2.4; ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(ex, ey); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(ex, ey);
-      ctx.lineTo(ex - ux * 7 - uy * 4.5, ey - uy * 7 + ux * 4.5);
-      ctx.lineTo(ex - ux * 7 + uy * 4.5, ey - uy * 7 - ux * 4.5);
-      ctx.closePath(); ctx.fill(); ctx.restore();
+
+    // Boneco de frente ou de costas. j: sy (ombros), hy (quadril), handL/R, footL/R, bend [x, y]
+    function drawFront(ctx, cx, j, hl, on = {}) {
+      const b = j.bend || [1, 0.5];
+      [-1, 1].forEach(s => {
+        const hip = P(cx + s * 9, j.hy), ft = s < 0 ? j.footL : j.footR, knee = P((hip.x + ft.x) / 2 + s * 1.5, (hip.y + ft.y) / 2);
+        bone(ctx, hip, knee, 8, 6.2, INK.near); bone(ctx, knee, ft, 5.8, 4.2, INK.near);
+        bone(ctx, ft, P(ft.x + s * 3, ft.y + 3), 4.4, 4, INK.near);
+      });
+      ctx.fillStyle = INK.near; ctx.beginPath();
+      ctx.moveTo(cx - 24, j.sy - 1); ctx.quadraticCurveTo(cx, j.sy - 9, cx + 24, j.sy - 1);
+      ctx.lineTo(cx + 15, j.hy + 5); ctx.quadraticCurveTo(cx, j.hy + 12, cx - 15, j.hy + 5); ctx.closePath(); ctx.fill(); edge(ctx);
+      bone(ctx, P(cx, j.sy - 6), P(cx, j.sy - 14), 4.5, 4.5, INK.near); dot(ctx, P(cx, j.sy - 22), 10.5, INK.near);
+      if (on.lats) [-1, 1].forEach(s => { ctx.fillStyle = hl; ctx.beginPath(); ctx.ellipse(cx + s * 12, j.sy + 20, 7, 16, -s * 0.22, 0, Math.PI * 2); ctx.fill(); });
+      [-1, 1].forEach(s => {
+        const sh = P(cx + s * 21, j.sy + 2), hand = s < 0 ? j.handL : j.handR, el = ik(sh, hand, UA, FA, s * b[0], b[1]);
+        bone(ctx, sh, el, 5.6, 4.6, INK.near); if (on.arm) bone(ctx, sh, el, 5.6, 4.6, hl, false);
+        bone(ctx, el, hand, 4.4, 3.6, INK.near);
+        if (on.delt) dot(ctx, sh, 7.5, hl, false);
+      });
     }
-    function drawFloor(ctx, w, h, y = 178) {
-      ctx.save(); ctx.strokeStyle = 'rgba(100,116,139,0.55)'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(22, y); ctx.lineTo(w - 22, y); ctx.stroke();
-      ctx.strokeStyle = 'rgba(51,65,85,0.28)'; ctx.lineWidth = 1;
-      for (let gx = 40; gx < w - 30; gx += 32) { ctx.beginPath(); ctx.moveTo(gx, y); ctx.lineTo(gx - 12, h); ctx.stroke(); }
-      ctx.restore();
+
+    function standSide(x) {
+      const ank = P(x, G - 5), hip = P(x - 1, G - 80.5);
+      return { hip, sh: P(hip.x + 2, hip.y - 50), head: P(hip.x + 5, hip.y - 67), legN: { knee: ik(hip, ank, TH, SK, 1, 0), ank } };
     }
+    function pullup(ctx, p, hl, band) {
+      const cx = 160, sy = 50 + p * 25, hy = sy + 48, foot = hy + 60;
+      [-1, 1].forEach(s => bone(ctx, P(cx + s * 76, -20), P(cx + s * 76, 30), 3, 3, INK.iron));
+      bone(ctx, P(cx - 84, 30), P(cx + 84, 30), 3.2, 3.2, INK.ironLight);
+      if (band) {
+        ctx.strokeStyle = '#d9822b'; ctx.lineWidth = 3.5; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(cx - 6, 32);
+        ctx.bezierCurveTo(cx - 52, 60, cx - 40, foot - 10, cx, foot + 9); ctx.bezierCurveTo(cx + 40, foot - 10, cx + 52, 60, cx + 6, 32); ctx.stroke();
+      }
+      drawFront(ctx, cx, { sy, hy, handL: P(cx - 37, 30), handR: P(cx + 37, 30), footL: P(cx - 5, foot), footR: P(cx + 6, foot), bend: [1, 0.7] }, hl, { lats: 1, arm: 1 });
+      return P(cx + 108, 112);
+    }
+
+    // Cada cena desenha o exercício em p (0 = topo, 1 = fundo) e devolve onde vai a seta.
+    const SCENES = {
+      pullup_band: (ctx, p, hl) => pullup(ctx, p, hl, true),
+      pullup_free: (ctx, p, hl) => pullup(ctx, p, hl, false),
+      shoulder_press(ctx, p, hl) {
+        const cx = 160, sy = 78, hand = s => P(cx + s * lerp(26, 41, p), lerp(sy - 44, sy - 4, p));
+        drawFront(ctx, cx, { sy, hy: 128, handL: hand(-1), handR: hand(1), footL: P(cx - 12, G - 4), footR: P(cx + 12, G - 4), bend: [1, 0.6] }, hl, { delt: 1, arm: 1 });
+        dumbbell(ctx, hand(-1), 0, 0.85); dumbbell(ctx, hand(1), 0, 0.85);
+        return P(cx + 96, 62);
+      },
+      lat_raise(ctx, p, hl) {
+        const cx = 160, sy = 78, a = 0.1 + (1 - p) * 1.4, hand = s => P(cx + s * (21 + Math.sin(a) * 48.5), sy + 2 + Math.cos(a) * 48.5);
+        drawFront(ctx, cx, { sy, hy: 128, handL: hand(-1), handR: hand(1), footL: P(cx - 12, G - 4), footR: P(cx + 12, G - 4), bend: [0.3, 1] }, hl, { delt: 1 });
+        plate(ctx, hand(-1), 6.5); plate(ctx, hand(1), 6.5);
+        return P(cx + 112, 100);
+      },
+      arm_biset(ctx, p, hl) {
+        const L = standSide(96), R = standSide(226);
+        const el = P(L.sh.x + 1, L.sh.y + UA), t1 = 0.12 + (1 - p) * 2.25;
+        L.armN = { el, hand: P(el.x + Math.sin(t1) * FA, el.y + Math.cos(t1) * FA) };
+        drawSide(ctx, L, hl, { arm: 1 }); plate(ctx, L.armN.hand, 6.5);
+        const el2 = P(R.sh.x + 6, R.sh.y - 25), t2 = p * 2.1;
+        R.armN = { el: el2, hand: P(el2.x - Math.sin(t2) * FA, el2.y - Math.cos(t2) * FA) };
+        drawSide(ctx, R, hl, { arm: 1 }); plate(ctx, R.armN.hand, 6.5);
+        ctx.fillStyle = '#a5a49c'; ctx.font = '600 11px system-ui, sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText('Rosca direta', 98, G + 19); ctx.fillText('Tríceps francês', 228, G + 19);
+        return null;
+      },
+      bench_flat(ctx, p, hl) {
+        mat(ctx, 62, 224);
+        const sh = P(100, G - 13), hip = P(150, G - 12), ank = P(203, G - 7);
+        const hand = P(lerp(103, 111, p), lerp(G - 62, G - 36, p)), el = mix(P(102, G - 38), P(111, G - 10), p), far = q => P(q.x + 7, q.y - 2);
+        drawSide(ctx, { sh, hip, head: P(83, G - 14), face: [0, -1], legN: { knee: ik(hip, ank, TH, SK, 0, -1), ank },
+          armF: { el: far(el), hand: far(hand) }, farGear: () => plate(ctx, far(hand), 8), armN: { el, hand } }, hl, { chest: 1, arm: 1 });
+        plate(ctx, hand, 8.5);
+        return P(152, G - 62);
+      },
+      bench_incline(ctx, p, hl) {
+        bone(ctx, P(110, G - 2), P(196, G - 2), 2.5, 2.5, INK.iron);
+        bone(ctx, P(128, G - 48), P(128, G - 2), 2.5, 2.5, INK.iron); bone(ctx, P(178, G - 31), P(178, G - 2), 2.5, 2.5, INK.iron);
+        bone(ctx, P(152, G - 31), P(104, G - 65), 3.5, 3.5, INK.ironLight); bone(ctx, P(152, G - 31), P(190, G - 31), 3.5, 3.5, INK.ironLight);
+        const sh = P(117, G - 73), hip = P(158, G - 44), ank = P(202, G - 7);
+        const hand = P(lerp(121, 131, p), lerp(G - 121, G - 89, p)), el = mix(P(120, G - 98), P(136, G - 65), p), far = q => P(q.x + 6, q.y - 3);
+        drawSide(ctx, { sh, hip, head: P(104, G - 84), face: [0.5, -1], legN: { knee: ik(hip, ank, TH, SK, 0.3, -1), ank },
+          armF: { el: far(el), hand: far(hand) }, farGear: () => plate(ctx, far(hand), 8), armN: { el, hand } }, hl, { chest: 1, arm: 1 });
+        plate(ctx, hand, 8.5);
+        return P(176, G - 112);
+      },
+      bent_row(ctx, p, hl) {
+        const ank = P(146, G - 5), hip = P(132, G - 72), sh = P(178, G - 92);
+        const hand = mix(P(163, G - 72), P(179, G - 44), p), fh = P(hand.x + 6, hand.y - 1);
+        drawSide(ctx, { sh, hip, head: P(194, G - 100), face: [0, 1], legN: { knee: ik(hip, ank, TH, SK, 1, 0), ank },
+          armF: { el: ik(sh, fh, UA, FA, -1, -0.4), hand: fh }, farGear: () => dumbbell(ctx, fh, 0, 0.85), armN: { el: ik(sh, hand, UA, FA, -1, -0.4), hand } }, hl, { back: 1, arm: 1 });
+        dumbbell(ctx, hand, 0, 0.9);
+        return P(232, G - 58);
+      },
+      single_row(ctx, p, hl) {
+        bone(ctx, P(102, G - 34), P(102, G - 2), 2.5, 2.5, INK.iron); bone(ctx, P(194, G - 34), P(194, G - 2), 2.5, 2.5, INK.iron);
+        bone(ctx, P(90, G - 36), P(206, G - 36), 3.5, 3.5, INK.ironLight);
+        const hip = P(128, G - 81), sh = P(178, G - 84), ank = P(121, G - 5), fh = P(181, G - 43);
+        const hand = mix(P(165, G - 62), P(179, G - 37), p);
+        drawSide(ctx, { sh, hip, head: P(195, G - 89), face: [0, 1],
+          legF: { knee: P(134, G - 45), ank: P(97, G - 47), toe: P(87, G - 44) }, armF: { el: ik(sh, fh, UA, FA, -1, 0), hand: fh },
+          legN: { knee: ik(hip, ank, TH, SK, 1, 0), ank }, armN: { el: ik(sh, hand, UA, FA, -1, -0.5), hand } }, hl, { back: 1, arm: 1 });
+        dumbbell(ctx, hand, 0, 0.9);
+        return P(236, G - 56);
+      },
+      goblet_squat(ctx, p, hl) {
+        const ank = P(162, G - 5), hip = P(lerp(158, 134, p), lerp(G - 80, G - 42, p)), lean = 0.06 + p * 0.42;
+        const sh = P(hip.x + Math.sin(lean) * 50, hip.y - Math.cos(lean) * 50), hand = P(sh.x + 15, sh.y + 17);
+        drawSide(ctx, { sh, hip, head: P(sh.x + Math.sin(lean * 0.5) * 17, sh.y - Math.cos(lean * 0.5) * 17),
+          legN: { knee: ik(hip, ank, TH, SK, 1, -0.2), ank }, armN: { el: ik(sh, hand, UA, FA, -0.2, 1), hand } }, hl, { thigh: 1, glute: 1 });
+        dumbbell(ctx, P(hand.x + 2, hand.y - 3), Math.PI / 2, 0.9);
+        return P(226, G - 92);
+      },
+      rdl(ctx, p, hl) {
+        const ank = P(150, G - 5), hip = P(lerp(150, 130, p), lerp(G - 80, G - 77, p)), lean = 0.05 + p * 1.15;
+        const sh = P(hip.x + Math.sin(lean) * 50, hip.y - Math.cos(lean) * 50), hand = P(sh.x + 1 - 6 * p, sh.y + 48);
+        drawSide(ctx, { sh, hip, head: P(sh.x + Math.sin(lean * 0.9) * 17, sh.y - Math.cos(lean * 0.9) * 17),
+          legN: { knee: ik(hip, ank, TH, SK, 1, 0), ank }, armN: { el: ik(sh, hand, UA, FA, -1, 0), hand } }, hl, { thigh: 1, glute: 1 });
+        dumbbell(ctx, hand, 0, 0.9);
+        return P(232, G - 84);
+      },
+      lunge(ctx, p, hl) {
+        const hip = P(146, lerp(G - 73, G - 46, p)), sh = P(147, hip.y - 50), fa = P(175, G - 5), ba = P(104, G - 13), hand = P(sh.x, sh.y + 49);
+        drawSide(ctx, { sh, hip, head: P(149, sh.y - 17), legF: { knee: ik(hip, ba, TH, SK, 0.4, 1), ank: ba, toe: P(ba.x + 6, G - 3) },
+          legN: { knee: ik(hip, fa, TH, SK, 1, -0.3), ank: fa }, armN: { el: P(sh.x - 1, sh.y + UA), hand } }, hl, { thigh: 1, glute: 1 });
+        dumbbell(ctx, hand, 0, 0.85);
+        return P(226, G - 92);
+      },
+      hip_thrust(ctx, p, hl) {
+        mat(ctx, 66, 222);
+        const hip = P(lerp(147, 149, p), lerp(G - 42, G - 12, p)), dy = G - 12 - hip.y, sh = P(hip.x - Math.sqrt(2500 - dy * dy), G - 12);
+        const ank = P(197, G - 7), hand = P(hip.x - 5, hip.y - 13);
+        drawSide(ctx, { sh, hip, head: P(sh.x - 17, G - 13), face: [0, -1], legN: { knee: ik(hip, ank, TH, SK, 0, -1), ank },
+          armN: { el: ik(sh, hand, UA, FA, 0, -1), hand } }, hl, { glute: 1, thigh: 1 });
+        plate(ctx, P(hip.x, hip.y - 17), 8);
+        return P(238, G - 66);
+      },
+      bike(ctx, p, hl) {
+        const cr = P(160, G - 36), a = p * Math.PI * 4, hip = P(134, G - 88), sh = P(164, G - 128), hand = P(200, G - 104);
+        const ped = s => P(cr.x + s * Math.cos(a) * 15, cr.y + s * Math.sin(a) * 15);
+        bone(ctx, P(112, G - 3), P(240, G - 3), 3, 3, INK.iron); bone(ctx, cr, P(160, G - 3), 3, 3, INK.iron);
+        ctx.strokeStyle = INK.iron; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(212, G - 31, 23, 0, Math.PI * 2); ctx.stroke(); dot(ctx, P(212, G - 31), 4, INK.ironLight, false);
+        bone(ctx, cr, P(212, G - 31), 3, 3, INK.iron); bone(ctx, cr, P(137, G - 72), 3, 3, INK.iron); bone(ctx, P(212, G - 31), P(198, G - 100), 3, 3, INK.iron);
+        bone(ctx, P(124, G - 76), P(146, G - 76), 3.5, 3, INK.ironLight); bone(ctx, P(192, G - 102), P(206, G - 106), 3, 3, INK.ironLight);
+        const leg = s => { const q = ped(s), ank = P(q.x - 3, q.y - 6); return { knee: ik(hip, ank, TH, SK, 1, -0.6), ank, toe: P(q.x + 9, q.y - 2) }; };
+        bone(ctx, cr, ped(-1), 2, 2, INK.ironLight);
+        drawSide(ctx, { sh, hip, head: P(173, G - 143), legF: leg(-1), farGear: () => bone(ctx, cr, ped(1), 2, 2, INK.ironLight),
+          legN: leg(1), armN: { el: ik(sh, hand, UA, FA, 0, 1), hand } }, hl, { thigh: 1 });
+        return null;
+      },
+      plank(ctx, p, hl) {
+        mat(ctx, 56, 232);
+        const b = (p - 0.5) * 1.6, sh = P(196, G - 33 + b), hip = P(146, G - 31 + b), ank = P(71, G - 12);
+        drawSide(ctx, { sh, hip, head: P(213, G - 39 + b), face: [0, 1], legN: { knee: ik(hip, ank, TH, SK, 0, -1), ank, toe: P(68, G - 3) },
+          armN: { el: P(197, G - 6), hand: P(221, G - 6) } }, hl, { abs: 1 });
+        return null;
+      }
+    };
+    const STILL = { pullup_band: 0.3, pullup_free: 0.3, bike: 0.07, arm_biset: 0.45, hip_thrust: 0.15, lat_raise: 0.2, shoulder_press: 0.35 };
 
     function drawExerciseFrame(ctx, w, h, type, p, pulse, isEcc) {
       ctx.clearRect(0, 0, w, h);
-      const cx = w / 2;
-      const glowColor = isEcc ? 'rgba(245,158,11,0.9)' : 'rgba(16,185,129,0.95)';
-      const arrowColor = isEcc ? '#fbbf24' : '#34d399';
-      const bodyCol = '#cbd5e1', suitCol = '#334155', accentCol = '#10b981';
-
-      if (type === 'pullup_band' || type === 'pullup_free') {
-        drawFloor(ctx, w, h, 186);
-        ctx.fillStyle = '#475569'; ctx.fillRect(cx - 88, 22, 176, 8);
-        drawLimb(ctx, cx - 72, 0, cx - 72, 24, 6, '#334155');
-        drawLimb(ctx, cx + 72, 0, cx + 72, 24, 6, '#334155');
-        const lift = (1 - p) * 38;
-        const shoulderY = 98 - lift, hipY = shoulderY + 46, headY = shoulderY - 19;
-        if (type === 'pullup_band') {
-          ctx.save(); ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 4; ctx.setLineDash([7, 3]);
-          ctx.beginPath(); ctx.moveTo(cx, 30);
-          ctx.quadraticCurveTo(cx - 22, (30 + hipY + 26) / 2, cx, hipY + 26);
-          ctx.quadraticCurveTo(cx + 22, (30 + hipY + 26) / 2, cx, 30); ctx.stroke(); ctx.restore();
-        }
-        drawGlow(ctx, cx, shoulderY + 18, 30, 26, glowColor, 0.35 + pulse * 0.35);
-        drawLimb(ctx, cx - 7, hipY, cx - 10, hipY + 34, 10, '#475569');
-        drawLimb(ctx, cx + 7, hipY, cx + 10, hipY + 34, 10, '#475569');
-        drawLimb(ctx, cx - 12, shoulderY + 2, cx + 12, shoulderY + 2, 16, accentCol);
-        drawLimb(ctx, cx, shoulderY, cx, hipY, 24, suitCol);
-        const elbowX = 36 + p * 8, elbowY = shoulderY - 12 - p * 18;
-        drawLimb(ctx, cx - 16, shoulderY, cx - elbowX, elbowY, 9, bodyCol);
-        drawLimb(ctx, cx - elbowX, elbowY, cx - 34, 28, 8, bodyCol);
-        drawLimb(ctx, cx + 16, shoulderY, cx + elbowX, elbowY, 9, bodyCol);
-        drawLimb(ctx, cx + elbowX, elbowY, cx + 34, 28, 8, bodyCol);
-        drawJoint(ctx, cx, headY, 12, '#e2e8f0');
-        drawArrow(ctx, cx + 68, isEcc ? 72 : 114, 0, isEcc ? 32 : -32, arrowColor);
-        return;
+      const s = Math.min(w / VW, h / VH), rgb = isEcc ? '242,182,50' : '47,191,113';
+      ctx.save(); ctx.translate((w - VW * s) / 2, (h - VH * s) / 2); ctx.scale(s, s); ctx.lineJoin = 'round';
+      ctx.strokeStyle = INK.floor; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-600, G + 1); ctx.lineTo(VW + 600, G + 1); ctx.stroke();
+      const at = (SCENES[type] || SCENES.plank)(ctx, p, `rgba(${rgb},${0.6 + pulse * 0.35})`);
+      if (at) {
+        const d = isEcc ? 1 : -1;
+        ctx.strokeStyle = ctx.fillStyle = `rgb(${rgb})`; ctx.lineWidth = 3; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(at.x, at.y - d * 13); ctx.lineTo(at.x, at.y + d * 7); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(at.x, at.y + d * 15); ctx.lineTo(at.x - 7, at.y + d * 5); ctx.lineTo(at.x + 7, at.y + d * 5); ctx.closePath(); ctx.fill();
       }
-
-      if (type === 'bench_flat' || type === 'bench_incline') {
-        drawFloor(ctx, w, h, 178);
-        const incline = type === 'bench_incline';
-        ctx.fillStyle = '#334155';
-        if (incline) {
-          drawLimb(ctx, cx - 72, 92, cx + 8, 138, 12, '#475569');
-          drawLimb(ctx, cx + 8, 138, cx + 56, 138, 12, '#475569');
-          drawLimb(ctx, cx - 44, 110, cx - 44, 176, 8, '#334155');
-          drawLimb(ctx, cx + 38, 138, cx + 38, 176, 8, '#334155');
-        } else {
-          ctx.fillRect(cx - 80, 134, 148, 11);
-          drawLimb(ctx, cx - 60, 145, cx - 60, 176, 8, '#334155');
-          drawLimb(ctx, cx + 48, 145, cx + 48, 176, 8, '#334155');
-        }
-        const shX = incline ? cx - 46 : cx - 44, shY = incline ? 96 : 124;
-        const hipX = incline ? cx + 6 : cx + 18, hipY = incline ? 126 : 124;
-        drawGlow(ctx, shX + 10, shY - 8, 28, 20, glowColor, 0.35 + pulse * 0.35);
-        drawLimb(ctx, hipX, hipY, cx + 58, 132, 12, '#475569');
-        drawLimb(ctx, cx + 58, 132, cx + 70, 172, 10, '#475569');
-        drawLimb(ctx, shX, shY, hipX, hipY, 22, suitCol);
-        drawJoint(ctx, shX - 20, shY - (incline ? 16 : 6), 11, '#e2e8f0');
-        const lift = (1 - p) * 44;
-        const handX = shX + (incline ? 20 : 12), handY = shY - 12 - lift;
-        const elbX = shX - 8 + (1 - p) * 14, elbY = shY + 14 - lift * 0.45;
-        drawLimb(ctx, shX, shY, elbX, elbY, 9, bodyCol);
-        drawLimb(ctx, elbX, elbY, handX, handY, 8, bodyCol);
-        drawDumbbell(ctx, handX, handY, incline ? -0.2 : 0, 0.9);
-        drawArrow(ctx, handX + 34, isEcc ? 66 : 104, 0, isEcc ? 30 : -30, arrowColor);
-        return;
-      }
-
-      if (type === 'bent_row' || type === 'single_row') {
-        drawFloor(ctx, w, h, 178);
-        drawLimb(ctx, cx - 18, 114, cx - 24, 146, 12, '#475569');
-        drawLimb(ctx, cx - 24, 146, cx - 18, 176, 10, '#475569');
-        drawLimb(ctx, cx - 4, 114, cx + 2, 146, 12, '#475569');
-        drawLimb(ctx, cx + 2, 146, cx + 8, 176, 10, '#475569');
-        const shX = cx + 40, shY = 76;
-        drawGlow(ctx, cx + 18, 92, 34, 22, glowColor, 0.35 + pulse * 0.35);
-        drawLimb(ctx, cx - 12, 112, shX, shY, 22, suitCol);
-        drawJoint(ctx, shX + 18, shY - 12, 11, '#e2e8f0');
-        const pull = 1 - p;
-        const handX = shX - pull * 24, handY = shY + 58 - pull * 36;
-        const elbX = shX - 6 - pull * 18, elbY = shY + 26 - pull * 28;
-        drawLimb(ctx, shX - 4, shY + 4, elbX, elbY, 9, bodyCol);
-        drawLimb(ctx, elbX, elbY, handX, handY, 8, bodyCol);
-        drawDumbbell(ctx, handX, handY, 0, 0.9);
-        drawArrow(ctx, handX + 34, isEcc ? 96 : 132, isEcc ? 10 : -10, isEcc ? 28 : -28, arrowColor);
-        return;
-      }
-
-      if (type === 'shoulder_press') {
-        drawFloor(ctx, w, h, 178);
-        drawLimb(ctx, cx - 10, 116, cx - 14, 174, 12, '#475569');
-        drawLimb(ctx, cx + 10, 116, cx + 14, 174, 12, '#475569');
-        drawGlow(ctx, cx - 22, 68, 16, 16, glowColor, 0.35 + pulse * 0.35);
-        drawGlow(ctx, cx + 22, 68, 16, 16, glowColor, 0.35 + pulse * 0.35);
-        drawLimb(ctx, cx, 68, cx, 116, 28, suitCol);
-        drawJoint(ctx, cx, 46, 12, '#e2e8f0');
-        const lift = (1 - p) * 44, handY = 66 - lift, elbY = 82 - lift * 0.55;
-        drawLimb(ctx, cx - 18, 70, cx - 38, elbY, 9, bodyCol);
-        drawLimb(ctx, cx - 38, elbY, cx - 32 + lift * 0.25, handY, 8, bodyCol);
-        drawLimb(ctx, cx + 18, 70, cx + 38, elbY, 9, bodyCol);
-        drawLimb(ctx, cx + 38, elbY, cx + 32 - lift * 0.25, handY, 8, bodyCol);
-        drawDumbbell(ctx, cx - 32 + lift * 0.25, handY, 0, 0.8);
-        drawDumbbell(ctx, cx + 32 - lift * 0.25, handY, 0, 0.8);
-        drawArrow(ctx, cx + 66, isEcc ? 42 : 76, 0, isEcc ? 28 : -28, arrowColor);
-        return;
-      }
-
-      if (type === 'arm_biset') {
-        drawFloor(ctx, w, h, 178);
-        const lx = cx - 58;
-        ctx.fillStyle = '#94a3b8'; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center';
-        ctx.fillText('BÍCEPS', lx, 24);
-        drawLimb(ctx, lx, 116, lx, 174, 11, '#475569'); drawLimb(ctx, lx, 66, lx, 116, 20, suitCol);
-        drawJoint(ctx, lx, 44, 11, '#e2e8f0');
-        drawGlow(ctx, lx + 8, 80, 14, 18, glowColor, 0.35 + pulse * 0.35);
-        const curlAngle = (1 - p) * -1.9 + 0.35;
-        const hx = lx + 6 + Math.cos(curlAngle) * 28, hy = 94 + Math.sin(curlAngle) * 28;
-        drawLimb(ctx, lx + 6, 68, lx + 6, 94, 8, bodyCol); drawLimb(ctx, lx + 6, 94, hx, hy, 7, bodyCol);
-        drawDumbbell(ctx, hx, hy, 0, 0.65);
-
-        const rx = cx + 58;
-        ctx.fillStyle = '#94a3b8'; ctx.fillText('TRÍCEPS', rx, 24);
-        drawLimb(ctx, rx, 116, rx, 174, 11, '#475569'); drawLimb(ctx, rx, 66, rx, 116, 20, suitCol);
-        drawJoint(ctx, rx, 44, 11, '#e2e8f0');
-        drawGlow(ctx, rx - 4, 58, 12, 16, glowColor, 0.35 + pulse * 0.35);
-        const ext = (1 - p), ty = 64 - ext * 26;
-        drawLimb(ctx, rx, 66, rx, 46, 8, bodyCol); drawLimb(ctx, rx, 46, rx + (1 - ext) * 18, ty, 7, bodyCol);
-        drawDumbbell(ctx, rx + (1 - ext) * 18, ty, 0, 0.65);
-        return;
-      }
-
-      if (type === 'goblet_squat') {
-        drawFloor(ctx, w, h, 178);
-        const drop = p * 38, hipY = 104 + drop, shY = 58 + drop * 0.92, kneeY = 140 + drop * 0.1;
-        drawGlow(ctx, cx, hipY + 18, 28, 26, glowColor, 0.35 + pulse * 0.35);
-        drawLimb(ctx, cx - 10, hipY, cx - 26 - p * 12, kneeY, 13, '#475569');
-        drawLimb(ctx, cx - 26 - p * 12, kneeY, cx - 22, 174, 11, '#475569');
-        drawLimb(ctx, cx + 10, hipY, cx + 26 + p * 12, kneeY, 13, '#475569');
-        drawLimb(ctx, cx + 26 + p * 12, kneeY, cx + 22, 174, 11, '#475569');
-        drawLimb(ctx, cx, shY, cx, hipY, 26, suitCol);
-        drawLimb(ctx, cx - 14, shY + 6, cx, shY + 22, 8, bodyCol);
-        drawLimb(ctx, cx + 14, shY + 6, cx, shY + 22, 8, bodyCol);
-        drawDumbbell(ctx, cx, shY + 22, Math.PI / 2, 0.78);
-        drawJoint(ctx, cx, shY - 19, 12, '#e2e8f0');
-        drawArrow(ctx, cx + 68, isEcc ? 66 : 104, 0, isEcc ? 32 : -32, arrowColor);
-        return;
-      }
-
-      if (type === 'rdl') {
-        drawFloor(ctx, w, h, 178);
-        const hinge = p * 1.12, hipX = cx - p * 20, hipY = 104;
-        drawGlow(ctx, hipX + 4, hipY + 22, 22, 32, glowColor, 0.35 + pulse * 0.35);
-        drawLimb(ctx, hipX, hipY, cx - 4, 142, 12, '#475569');
-        drawLimb(ctx, cx - 4, 142, cx - 4, 174, 11, '#475569');
-        const shX = hipX + Math.sin(hinge) * 52, shY = hipY - Math.cos(hinge) * 52;
-        drawLimb(ctx, hipX, hipY, shX, shY, 22, suitCol);
-        drawJoint(ctx, shX + Math.sin(hinge) * 18, shY - Math.cos(hinge) * 18, 11, '#e2e8f0');
-        drawLimb(ctx, shX, shY + 4, shX, shY + 56, 8, bodyCol);
-        drawDumbbell(ctx, shX, shY + 56, 0, 0.85);
-        drawArrow(ctx, cx + 68, isEcc ? 72 : 112, 0, isEcc ? 30 : -30, arrowColor);
-        return;
-      }
-
-      if (type === 'lunge') {
-        drawFloor(ctx, w, h, 178);
-        const drop = p * 32, hipY = 104 + drop, shY = 56 + drop;
-        drawGlow(ctx, cx + 18, hipY + 18, 22, 22, glowColor, 0.35 + pulse * 0.35);
-        drawLimb(ctx, cx, hipY, cx + 38, hipY + 16, 12, '#475569');
-        drawLimb(ctx, cx + 38, hipY + 16, cx + 40, 174, 11, '#475569');
-        drawLimb(ctx, cx, hipY, cx - 28, 140 + drop * 0.85, 12, '#475569');
-        drawLimb(ctx, cx - 28, 140 + drop * 0.85, cx - 48, 174, 10, '#475569');
-        drawLimb(ctx, cx, shY, cx, hipY, 22, suitCol);
-        drawJoint(ctx, cx, shY - 19, 11, '#e2e8f0');
-        drawLimb(ctx, cx, shY + 6, cx + 6, hipY + 8, 8, bodyCol);
-        drawDumbbell(ctx, cx + 6, hipY + 8, 0, 0.78);
-        drawArrow(ctx, cx + 72, isEcc ? 64 : 102, 0, isEcc ? 30 : -30, arrowColor);
-        return;
-      }
-
-      if (type === 'hip_thrust') {
-        drawFloor(ctx, w, h, 170);
-        const lift = (1 - p) * 26;
-        const shX = cx - 58, shY = 158, hipX = cx - 2, hipY = 156 - lift, kneeX = cx + 38, kneeY = 128;
-        drawGlow(ctx, hipX, hipY, 26, 20, glowColor, 0.35 + pulse * 0.35);
-        drawLimb(ctx, hipX, hipY, kneeX, kneeY, 13, '#475569');
-        drawLimb(ctx, kneeX, kneeY, cx + 60, 166, 11, '#475569');
-        drawLimb(ctx, shX, shY, hipX, hipY, 20, suitCol);
-        drawDumbbell(ctx, hipX - 2, hipY - 12, 0, 0.85);
-        drawJoint(ctx, shX - 18, shY - 8, 11, '#e2e8f0');
-        drawArrow(ctx, hipX + 66, isEcc ? 114 : 148, 0, isEcc ? 26 : -26, arrowColor);
-        return;
-      }
-
-      if (type === 'bike') {
-        drawFloor(ctx, w, h, 178);
-        drawLimb(ctx, cx - 54, 172, cx + 54, 172, 6, '#475569');
-        drawLimb(ctx, cx - 24, 112, cx - 10, 146, 6, '#64748b');
-        drawLimb(ctx, cx + 38, 92, cx + 22, 166, 6, '#64748b');
-        drawLimb(ctx, cx - 34, 112, cx - 12, 112, 7, '#94a3b8');
-        drawLimb(ctx, cx + 26, 92, cx + 46, 92, 7, '#94a3b8');
-        ctx.save(); ctx.strokeStyle = '#334155'; ctx.lineWidth = 5;
-        ctx.beginPath(); ctx.arc(cx - 10, 146, 22, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
-        const ang = p * Math.PI * 2;
-        const px = cx - 10 + Math.cos(ang) * 18, py = 146 + Math.sin(ang) * 18;
-        drawGlow(ctx, cx - 8, 134, 28, 22, glowColor, 0.25 + pulse * 0.35);
-        drawLimb(ctx, cx - 10, 146, px, py, 5, accentCol);
-        drawLimb(ctx, cx - 20, 108, px, py, 10, '#475569');
-        drawLimb(ctx, cx - 20, 108, cx + 10, 68, 18, suitCol);
-        drawLimb(ctx, cx + 8, 72, cx + 34, 90, 8, bodyCol);
-        drawJoint(ctx, cx + 16, 52, 11, '#e2e8f0');
-        return;
-      }
-
-      if (type === 'lat_raise') {
-        drawFloor(ctx, w, h, 178);
-        drawLimb(ctx, cx - 10, 116, cx - 12, 174, 12, '#475569');
-        drawLimb(ctx, cx + 10, 116, cx + 12, 174, 12, '#475569');
-        drawGlow(ctx, cx - 22, 70, 16, 16, glowColor, 0.35 + pulse * 0.35);
-        drawGlow(ctx, cx + 22, 70, 16, 16, glowColor, 0.35 + pulse * 0.35);
-        drawLimb(ctx, cx, 68, cx, 116, 26, suitCol);
-        drawJoint(ctx, cx, 46, 12, '#e2e8f0');
-        const ang = (1 - p) * 1.45;
-        const lx = cx - 16 - Math.sin(ang) * 44, ly = 72 + Math.cos(ang) * 44;
-        const rx = cx + 16 + Math.sin(ang) * 44, ry = 72 + Math.cos(ang) * 44;
-        drawLimb(ctx, cx - 16, 72, lx, ly, 8, bodyCol);
-        drawLimb(ctx, cx + 16, 72, rx, ry, 8, bodyCol);
-        drawDumbbell(ctx, lx, ly, 0, 0.72);
-        drawDumbbell(ctx, rx, ry, 0, 0.72);
-        drawArrow(ctx, cx + 68, isEcc ? 72 : 104, 0, isEcc ? 26 : -26, arrowColor);
-        return;
-      }
-
-      if (type === 'plank') {
-        drawFloor(ctx, w, h, 162);
-        const breath = Math.sin(p * Math.PI * 2) * 2;
-        drawGlow(ctx, cx, 122 + breath, 42, 16, glowColor, 0.35 + pulse * 0.4);
-        drawLimb(ctx, cx - 58, 126 + breath, cx - 58, 156, 9, bodyCol);
-        drawLimb(ctx, cx - 58, 156, cx - 32, 156, 8, bodyCol);
-        drawLimb(ctx, cx - 58, 122 + breath, cx + 64, 134, 18, suitCol);
-        drawLimb(ctx, cx + 64, 134, cx + 70, 158, 9, '#475569');
-        drawJoint(ctx, cx - 76, 114 + breath, 11, '#e2e8f0');
-      }
+      ctx.restore();
     }
 
     function ensureCanvasAnimation(ex) {
@@ -595,16 +551,18 @@
       if (!canvas) return null;
       const ctx = canvas.getContext('2d');
       const instance = {
-        paused: false, speed: 1, progress: 0, lastTs: performance.now(), rafId: null, visible: true,
-        resize() {
+        paused: false, speed: 1, progress: 0, lastTs: performance.now(), rafId: null, visible: false,
+        resize(height) {
           const rect = canvas.parentElement.getBoundingClientRect();
           const dpr = Math.min(window.devicePixelRatio || 1, 2);
-          const w = Math.max(260, Math.round(rect.width)), h = Math.max(190, Math.round(rect.height));
+          const w = Math.max(1, Math.round(rect.width)), h = Math.max(1, Math.round(height || rect.height));
           canvas.width = w * dpr; canvas.height = h * dpr;
           canvas.style.width = `${w}px`; canvas.style.height = `${h}px`;
           ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
           this.w = w; this.h = h;
         },
+        // Pose parada, mostrada enquanto a animação está fechada.
+        still(height) { this.resize(height); drawExerciseFrame(ctx, this.w, this.h, ex.animType, STILL[ex.animType] ?? 0.55, 0.5, false); },
         loop(ts) {
           if (!this.visible) { this.rafId = null; return; }
           const dt = Math.min(0.05, (ts - this.lastTs) / 1000);
@@ -617,10 +575,10 @@
           const pulse = 0.5 + 0.5 * Math.sin(ts * 0.008);
           drawExerciseFrame(ctx, this.w, this.h, ex.animType, cyc.p, pulse, cyc.isEcc);
           if (phaseLabel) { phaseLabel.textContent = cyc.label; phaseLabel.classList.toggle('ecc', cyc.isEcc); }
-          if (phaseBar) { phaseBar.style.width = `${Math.round(cyc.bar * 100)}%`; phaseBar.style.background = cyc.isEcc ? '#f59e0b' : '#10b981'; }
+          if (phaseBar) { phaseBar.style.width = `${Math.round(cyc.bar * 100)}%`; phaseBar.style.background = cyc.isEcc ? '#f2b632' : '#2fbf71'; }
           this.rafId = requestAnimationFrame(this.loop.bind(this));
         },
-        start() { this.visible = true; this.resize(); this.lastTs = performance.now(); if (!this.rafId) this.rafId = requestAnimationFrame(this.loop.bind(this)); },
+        start(height) { this.visible = true; this.resize(height); this.lastTs = performance.now(); if (!this.rafId) this.rafId = requestAnimationFrame(this.loop.bind(this)); },
         stop() { this.visible = false; if (this.rafId) { cancelAnimationFrame(this.rafId); this.rafId = null; } }
       };
       animInstances[ex.id] = instance;
@@ -634,7 +592,7 @@
     function renderTabs() {
       dayTabsEl.innerHTML = WORKOUTS.map(w => `
         <button type="button" data-day="${w.id}" class="tab-btn ${w.id === state.activeDayId ? 'active' : ''}">
-          <span class="tab-short">${w.shortLabel}</span>
+          <span class="tab-short">${w.shortLabel}${w.id === WEEKDAY[new Date().getDay()] ? '<i class="today-dot" title="Treino de hoje"></i>' : ''}</span>
           <span class="tab-sub">${w.subLabel}</span>
         </button>
       `).join('');
@@ -655,78 +613,68 @@
         if (isDone(ex)) done++;
       });
       const total = workout.exercises.length;
-      workoutTitleEl.textContent = workout.title;
-      progressTextEl.textContent = `${done} de ${total} concluídos`;
-      progressBarEl.style.width = `${total > 0 ? Math.round((done / total) * 100) : 0}%`;
+      workoutTitleEl.textContent = workout.subLabel;
+      progressTextEl.textContent = `${done} de ${total} exercícios`;
+      progressSegsEl.innerHTML = workout.exercises.map(ex => `<i class="${isDone(ex) ? 'on' : doneSets(ex) ? 'part' : ''}"></i>`).join('');
     }
 
     function renderExercises(workout) {
+      stopAllAnimations();
       exerciseListEl.innerHTML = workout.exercises.map((ex, idx) => {
         const exChecks = Array.from({ length: ex.sets }, (_, i) => Boolean((state.checks[ex.id] || [])[i]));
         const allDone = isDone(ex);
         const note = state.notes[ex.id] || { weight: '', reps: '' };
         const setsHtml = exChecks.map((checked, i) => `
-          <button type="button" data-ex="${ex.id}" data-set="${i}" class="set-btn ${checked ? 'checked' : ''}">
-            ${checked ? '✓ ' : ''}S${i + 1}
+          <button type="button" data-ex="${ex.id}" data-set="${i}" class="set-btn ${checked ? 'checked' : ''}" aria-pressed="${checked}" aria-label="Série ${i + 1}">
+            ${i + 1}
           </button>
         `).join('');
         const postureHtml = ex.posture.map(p => `<li class="${p.ok ? 'good' : 'bad'}">${p.text}</li>`).join('');
 
+        const nSets = ex.minSets ? `${ex.minSets}–${ex.sets}` : ex.sets;
+        const volume = ex.sets === 1 ? `<b>${ex.reps}</b>` : `<b>${nSets} séries × ${ex.reps}</b>, descanso de ${ex.restLabel}`;
         return `
           <article class="ex-card ${allDone ? 'all-done' : ''}">
-            <div class="ex-head">
-              <div style="flex:1; min-width:0;">
-                <div class="ex-meta">
-                  <span class="ex-index">${idx + 1}</span>
-                  <span class="ex-volume">${ex.minSets ? `${ex.minSets}–${ex.sets}` : ex.sets} ${ex.sets === 1 ? 'bloco' : 'séries'} • ${ex.reps}</span>
-                </div>
-                <h3 class="ex-name">${ex.name}</h3>
-                <p class="ex-rest">Descanso: <strong>${ex.restLabel}</strong></p>
-              </div>
-              <button type="button" data-timer="${ex.timerSec}" data-label="${ex.name.split(' ')[0]}" class="btn-rest">⏱ ${ex.timerSec}s</button>
-            </div>
-            <div class="ex-tip"><strong>Dica:</strong> ${ex.tip}</div>
-            <button type="button" data-toggle-anim="${ex.id}" class="btn-toggle-anim">
-              <span>🎥 Ver movimento</span><span class="anim-arrow">▼</span>
+            <button type="button" class="figure" data-toggle-anim="${ex.id}" aria-expanded="false" aria-label="Ver o movimento de ${esc(ex.name)}">
+              <canvas id="canvas-${ex.id}" class="motion-canvas"></canvas>
+              <span class="muscle-tag">${ex.muscle}</span>
+              <span class="play-tag">Ver movimento</span>
             </button>
             <div id="anim-panel-${ex.id}" class="anim-panel">
-              <div class="canvas-wrap">
-                <canvas id="canvas-${ex.id}" class="motion-canvas"></canvas>
-                <span class="muscle-tag">Alvo: ${ex.muscle}</span>
-              </div>
-              <div class="phase-box">
-                <div class="phase-header">
-                  <span id="phase-label-${ex.id}" class="phase-label">DESCIDA (3s)</span>
-                  <span class="phase-tempo">${ex.tempo}</span>
-                </div>
-                <div class="phase-track"><div id="phase-bar-${ex.id}" class="phase-bar"></div></div>
-              </div>
+              <span id="phase-label-${ex.id}" class="phase-label">Descida (3s)</span>
+              <div class="phase-track"><div id="phase-bar-${ex.id}" class="phase-bar"></div></div>
               <div class="anim-controls">
-                <button type="button" data-pause-anim="${ex.id}" class="ctrl-btn">⏸ Pausar</button>
+                <button type="button" data-pause-anim="${ex.id}" class="ctrl-btn">Pausar</button>
                 <div class="speed-group">
-                  <button type="button" data-speed-anim="${ex.id}" data-speed="0.5" class="speed-btn">0.5x Lento</button>
-                  <button type="button" data-speed-anim="${ex.id}" data-speed="1" class="speed-btn active">1x Normal</button>
+                  <button type="button" data-speed-anim="${ex.id}" data-speed="0.5" class="speed-btn">Lento</button>
+                  <button type="button" data-speed-anim="${ex.id}" data-speed="1" class="speed-btn active">Normal</button>
                 </div>
               </div>
-              <div class="posture-box">
-                <div class="posture-title">Pontos-chave de postura</div>
-                <ul class="posture-list">${postureHtml}</ul>
-              </div>
-              <a href="${ex.yt}" target="_blank" rel="noopener noreferrer" class="yt-link">▶ Ver vídeo real no YouTube</a>
+              <ul class="posture-list">${postureHtml}</ul>
+              <a href="${ex.yt}" target="_blank" rel="noopener noreferrer" class="yt-link">Ver vídeo no YouTube</a>
             </div>
-            <div class="sets-row">${setsHtml}</div>
-            ${lastTimeHtml(ex, workout)}
-            <div class="notes-grid">
-              <label class="field-label">Carga (kg)
-                <input type="number" step="0.5" inputmode="decimal" placeholder="Ex: 10" value="${esc(note.weight)}" data-ex="${ex.id}" data-field="weight" class="field-input note-input" />
-              </label>
-              <label class="field-label">Reps / Tempo
-                <input type="text" placeholder="Ex: 10, 10, 9" value="${esc(note.reps)}" data-ex="${ex.id}" data-field="reps" class="field-input note-input" />
-              </label>
+            <div class="ex-body">
+              <p class="ex-volume">${volume}</p>
+              <h3 class="ex-name">${ex.name}</h3>
+              <p class="ex-tip">${ex.tip}</p>
+              <div class="sets-row">
+                ${setsHtml}
+                ${ex.sets > 1 ? `<button type="button" data-timer="${ex.timerSec}" data-label="${ex.name.split(' ')[0]}" class="btn-rest">Descansar ${ex.timerSec}s</button>` : ''}
+              </div>
+              ${lastTimeHtml(ex, workout)}
+              <div class="notes-grid">
+                <label class="field-label">Carga (kg)
+                  <input type="number" step="0.5" inputmode="decimal" placeholder="10" value="${esc(note.weight)}" data-ex="${ex.id}" data-field="weight" class="field-input note-input" />
+                </label>
+                <label class="field-label">Reps por série
+                  <input type="text" placeholder="10, 10, 9" value="${esc(note.reps)}" data-ex="${ex.id}" data-field="reps" class="field-input note-input" />
+                </label>
+              </div>
             </div>
           </article>
         `;
       }).join('');
+      workout.exercises.forEach(ex => { const inst = ensureCanvasAnimation(ex); if (inst) inst.still(); });
 
       document.querySelectorAll('.set-btn').forEach(btn => {
         btn.addEventListener('click', () => {
@@ -737,7 +685,7 @@
           recordSession(workout);
           if (state.checks[exId][setIdx] && state.autoRest && ex.sets > 1) startTimer(ex.timerSec, `Descanso (${ex.name.split(' ')[0]})`);
           btn.classList.toggle('checked', state.checks[exId][setIdx]);
-          btn.textContent = `${state.checks[exId][setIdx] ? '✓ ' : ''}S${setIdx + 1}`;
+          btn.setAttribute('aria-pressed', state.checks[exId][setIdx]);
           const card = btn.closest('.ex-card');
           if (card) card.classList.toggle('all-done', isDone(ex));
           updateProgress(workout);
@@ -757,16 +705,17 @@
         btn.addEventListener('click', () => startTimer(Number(btn.dataset.timer), `Descanso (${btn.dataset.label})`));
       });
 
-      document.querySelectorAll('.btn-toggle-anim').forEach(btn => {
+      document.querySelectorAll('[data-toggle-anim]').forEach(btn => {
         btn.addEventListener('click', () => {
-          const exId = btn.dataset.toggleAnim;
+          const exId = btn.dataset.toggleAnim, inst = animInstances[exId];
           const panel = document.getElementById(`anim-panel-${exId}`);
-          const ex = workout.exercises.find(e => e.id === exId);
-          if (!panel || !ex) return;
+          if (!panel || !inst) return;
           const isOpen = panel.classList.toggle('open');
           btn.classList.toggle('open', isOpen);
-          if (isOpen) { const inst = ensureCanvasAnimation(ex); if (inst) inst.start(); }
-          else if (animInstances[exId]) animInstances[exId].stop();
+          btn.setAttribute('aria-expanded', isOpen);
+          btn.querySelector('.play-tag').textContent = isOpen ? 'Fechar' : 'Ver movimento';
+          if (isOpen) inst.start(240);
+          else { inst.stop(); inst.still(170); }
         });
       });
 
@@ -775,7 +724,7 @@
           const inst = animInstances[btn.dataset.pauseAnim];
           if (!inst) return;
           inst.paused = !inst.paused;
-          btn.textContent = inst.paused ? '▶ Reproduzir' : '⏸ Pausar';
+          btn.textContent = inst.paused ? 'Reproduzir' : 'Pausar';
         });
       });
 
@@ -796,7 +745,7 @@
       renderExercises(workout);
     }
 
-    window.addEventListener('resize', () => { Object.values(animInstances).forEach(inst => { if (inst.visible) inst.resize(); }); });
+    window.addEventListener('resize', () => { Object.values(animInstances).forEach(inst => { if (inst.visible) inst.resize(); else inst.still(); }); });
 
     let timerTotal = 90, timerRemaining = 90, timerInterval = null, timerEnd = 0, audioCtx = null, wakeLock = null;
     const timerBadgeEl = document.getElementById('timerBadge');
@@ -866,7 +815,7 @@
       timerRemaining = Math.max(0, Math.ceil((timerEnd - Date.now()) / 1000));
       if (timerRemaining === 0) {
         stopTimer();
-        timerStatusEl.textContent = 'Descanso finalizado!'; timerSubEl.textContent = 'Hora da próxima série';
+        timerStatusEl.textContent = 'Fim do descanso'; timerSubEl.textContent = 'Hora da próxima série';
         timerDockEl.classList.add('done'); playBeep();
         if (navigator.vibrate) navigator.vibrate([150, 80, 150]);
       }
@@ -879,7 +828,7 @@
     });
     timerResetBtn.addEventListener('click', () => {
       stopTimer(); timerDockEl.classList.remove('done'); timerRemaining = timerTotal;
-      timerStatusEl.textContent = 'Cronômetro de descanso'; timerSubEl.textContent = 'Pronto para iniciar'; updateTimerUI();
+      timerStatusEl.textContent = 'Descanso'; timerSubEl.textContent = 'Pronto para iniciar'; updateTimerUI();
     });
     document.querySelectorAll('.quick-btn').forEach(btn => {
       btn.addEventListener('click', () => startTimer(Number(btn.dataset.sec), `Descanso (${btn.dataset.sec}s)`));
