@@ -1,5 +1,5 @@
 // Busca a versão nova na internet; sem conexão, usa a última salva.
-const CACHE = 'meu-treino-v6';
+const CACHE = 'meu-treino-v7';
 const FILES = ['./', 'index.html', 'app.js', 'figuras.js', 'manifest.json', 'icon.svg'];
 
 self.addEventListener('install', e => {
