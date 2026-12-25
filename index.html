@@ -65,6 +65,8 @@
     .progress-segs i.part { background: var(--amarelo); }
     .progress-segs i.on { background: var(--verde); }
 
+    .rest-note { margin-top: 12px; color: var(--apagado); }
+
     /* Exercício */
     .exercise-list { display: flex; flex-direction: column; gap: 14px; }
     .ex-card { background: var(--card); border: 1px solid var(--linha); border-radius: 14px; overflow: hidden; }
@@ -216,6 +218,7 @@
         <span id="progressText" class="progress-count"></span>
       </div>
       <div id="progressSegs" class="progress-segs" aria-hidden="true"></div>
+      <p id="restNote" class="rest-note" hidden></p>
     </section>
     <section id="exerciseList" class="exercise-list"></section>
     <button type="button" id="resetDayBtn" class="btn-quiet">Limpar séries deste treino</button>
@@ -361,7 +364,7 @@
     </div>
   </div>
 
-  <script src="figuras.js?v=6"></script>
-  <script src="app.js?v=6"></script>
+  <script src="figuras.js?v=7"></script>
+  <script src="app.js?v=7"></script>
 </body>
 </html>
