@@ -211,12 +211,18 @@
 
     // Aceita só o formato esperado, inclusive em backup restaurado.
     function cleanState(raw) {
-      const out = { activeDayId: 'supA', checks: {}, notes: {}, sessions: {}, history: [], autoRest: true };
+      const out = { activeDayId: 'supA', checks: {}, notes: {}, sessions: {}, history: [], autoRest: true, food: {}, goal: 120 };
       if (!isObj(raw)) return out;
       const day = id => WORKOUTS.some(w => w.id === id);
       const txt = v => String(v == null ? '' : v).slice(0, 60);
       if (day(raw.activeDayId)) out.activeDayId = raw.activeDayId;
       if (raw.autoRest === false) out.autoRest = false;
+      if (Number(raw.goal) >= 40 && Number(raw.goal) <= 300) out.goal = Math.round(Number(raw.goal));
+      if (isObj(raw.food)) Object.keys(raw.food).filter(k => /^\d{4}-\d\d-\d\d$/.test(k)).sort().slice(-120).forEach(k => {
+        if (!Array.isArray(raw.food[k])) return;
+        const list = raw.food[k].filter(i => isObj(i) && Number(i.g) > 0 && Number(i.g) <= 200).slice(0, 40).map(i => ({ n: txt(i.n), g: Math.round(Number(i.g)) }));
+        if (list.length) out.food[k] = list;
+      });
       WORKOUTS.forEach(w => {
         const ses = isObj(raw.sessions) && raw.sessions[w.id];
         if (isObj(ses) && /^\d{4}-\d\d-\d\d$/.test(ses.date) && Number.isFinite(ses.last)) out.sessions[w.id] = { date: ses.date, last: ses.last };
@@ -647,9 +653,64 @@
         const raw = JSON.parse(await f.text());
         if (!isObj(raw) || !Array.isArray(raw.history)) throw new Error('formato');
         try { localStorage.setItem(STORAGE_KEY + '_antes', JSON.stringify(state)); } catch (e) {}
-        state = cleanState(raw); rollover(); saveState(); stopAllAnimations(); renderAll(); renderHistory();
+        const keep = { food: state.food, goal: state.goal };
+        state = cleanState(raw); if (!isObj(raw.food)) Object.assign(state, keep); rollover(); saveState(); stopAllAnimations(); renderAll(); renderHistory();
         backupMsg.textContent = 'Cópia restaurada.';
       } catch (e) { backupMsg.textContent = 'Este arquivo não é uma cópia do Meu Treino. Nada foi alterado.'; }
+    });
+
+    // Comida: proteína do dia. Valores aproximados por porção pronta.
+    const FOODS = [
+      ['Almoço', [['Frango, arroz e legumes', 45], ['Carne desfiada, arroz e salada', 40], ['Filé de frango (130 g)', 40], ['Bife (120 g)', 34], ['Concha de feijão', 5]]],
+      ['Janta leve', [['Omelete de 3 ovos com queijo', 25], ['Salada com frango', 30], ['Sanduíche de atum com queijo', 27], ['Sopa com carne ou frango', 30]]],
+      ['Café e lanche', [['Ovo', 6], ['Copo de leite', 6], ['Fatia de queijo', 7], ['Dose de whey', 24], ['Lata de atum', 22]]]
+    ];
+    const foodModal = document.getElementById('foodModal');
+    const foodGoalEl = document.getElementById('foodGoal');
+    const foodTotal = k => (state.food[k] || []).reduce((t, i) => t + i.g, 0);
+    document.getElementById('foodQuick').innerHTML = FOODS.map(([title, list], a) => `
+      <h4>${title}</h4>
+      <div class="food-chips">${list.map(([n, g], b) => `<button type="button" class="food-chip" data-food="${a}-${b}">${n} <b>${g} g</b></button>`).join('')}</div>`).join('');
+    function renderFood() {
+      const today = dateKey(), total = foodTotal(today), left = state.goal - total;
+      document.getElementById('foodTotal').innerHTML = `<strong>${total} g</strong> de ${state.goal} g`;
+      document.getElementById('foodBar').style.width = `${Math.min(100, total / state.goal * 100)}%`;
+      document.getElementById('foodLeft').textContent = left > 0 ? `Faltam ${left} g de proteína hoje.` : 'Meta de proteína batida hoje.';
+      document.getElementById('foodList').innerHTML = (state.food[today] || []).map((it, i) => `
+        <div class="hist-item"><span>${esc(it.n)}</span><span class="food-right"><strong>${it.g} g</strong><button type="button" class="food-del" data-del="${i}" aria-label="Remover ${esc(it.n)}">&times;</button></span></div>`).join('')
+        || '<p>Toque no que você comeu para somar.</p>';
+      const from = new Date(); from.setDate(from.getDate() - 7);
+      const days = Object.keys(state.food).filter(k => k >= dateKey(from) && k < today);
+      document.getElementById('foodAvg').textContent = days.length
+        ? `Média dos últimos dias anotados: ${Math.round(days.reduce((t, k) => t + foodTotal(k), 0) / days.length)} g (${days.length} ${days.length === 1 ? 'dia' : 'dias'}).` : '';
+    }
+    function addFood(n, g) {
+      const k = dateKey(), list = state.food[k] || (state.food[k] = []);
+      if (list.length >= 40) return;
+      list.push({ n, g }); saveState(); renderFood();
+    }
+    document.getElementById('openFoodBtn').addEventListener('click', () => { foodGoalEl.value = state.goal; renderFood(); foodModal.classList.add('open'); });
+    document.getElementById('closeFoodBtn').addEventListener('click', () => foodModal.classList.remove('open'));
+    foodModal.addEventListener('click', e => {
+      if (e.target === foodModal) return foodModal.classList.remove('open');
+      const chip = e.target.closest('[data-food]'), del = e.target.closest('[data-del]');
+      if (chip) { const [a, b] = chip.dataset.food.split('-'); addFood(...FOODS[a][1][b]); }
+      if (del) {
+        const k = dateKey(), list = state.food[k] || [];
+        list.splice(Number(del.dataset.del), 1); if (!list.length) delete state.food[k];
+        saveState(); renderFood();
+      }
+    });
+    document.getElementById('foodForm').addEventListener('submit', e => {
+      e.preventDefault();
+      const n = document.getElementById('foodName'), g = document.getElementById('foodGrams'), v = Math.round(Number(g.value));
+      if (!(v > 0 && v <= 200)) return g.focus();
+      addFood(n.value.trim().slice(0, 60) || 'Outro', v); n.value = ''; g.value = '';
+    });
+    foodGoalEl.addEventListener('change', () => {
+      const v = Math.round(Number(foodGoalEl.value));
+      if (v >= 40 && v <= 300) { state.goal = v; saveState(); }
+      foodGoalEl.value = state.goal; renderFood();
     });
 
     function openToday() { const id = WEEKDAY[new Date().getDay()]; if (id) state.activeDayId = id; }
@@ -658,6 +719,7 @@
       if (document.visibilityState !== 'visible') return;
       tickTimer();
       if (timerInterval) keepAwake();
+      if (foodModal.classList.contains('open')) renderFood();
       const changed = rollover();
       if (changed || (shownDate !== dateKey() && !Object.keys(state.sessions).length)) { openToday(); stopAllAnimations(); renderAll(); }
       shownDate = dateKey();
