@@ -1,6 +1,6 @@
     const WORKOUTS = [
       {
-        id: 'supA', shortLabel: 'Seg / Qui', subLabel: 'Superior A', title: 'Superior A — Seg / Qui',
+        id: 'supA', shortLabel: 'Segunda', subLabel: 'Superior A', title: 'Superior A — Segunda',
         exercises: [
           {
             id: 'supA_1', name: 'Barra fixa assistida (elástico Bravus) ou isometria no topo',
@@ -116,6 +116,18 @@
             yt: 'https://www.youtube.com/results?search_query=elevacao+pelvica+no+chao+com+haltere+execucao+correta'
           },
           {
+            id: 'infA_6', name: 'Panturrilha em pé com halteres',
+            sets: 3, top: 20, minSets: 2, reps: '12–20 reps', restLabel: '45–60s', timerSec: 60,
+            tip: 'Ponta dos pés num degrau firme; desça o calcanhar até alongar e suba o máximo que der. Se precisar de equilíbrio, use um halter só e apoie a outra mão na parede.',
+            muscle: 'Panturrilha', tempo: 'SUBIDA (1s) • PAUSA (1s) • DESCIDA (3s)', animType: 'calf_raise',
+            posture: [
+              { ok: true, text: 'Joelhos quase retos, sem travar' },
+              { ok: true, text: 'Segure 1 segundo no alto, na ponta dos pés' },
+              { ok: false, text: 'Não quique no fundo do movimento' }
+            ],
+            yt: 'https://www.youtube.com/results?search_query=panturrilha+em+pe+com+halteres+no+degrau+execucao+correta'
+          },
+          {
             id: 'infA_5', name: 'Bike ergométrica (intervalado moderado)',
             sets: 1, reps: '10–12 min', restLabel: '30s ritmo firme / 60s leve', timerSec: 60,
             tip: '30s ritmo firme / 60s leve (ou constante moderado se sentir pernas pesadas).',
@@ -130,7 +142,7 @@
         ]
       },
       {
-        id: 'supB', shortLabel: 'Qua / Sáb', subLabel: 'Superior B', title: 'Superior B — Qua / Sáb',
+        id: 'supB', shortLabel: 'Quinta', subLabel: 'Superior B', title: 'Superior B — Quinta',
         exercises: [
           {
             id: 'supB_1', name: 'Remada unilateral (serrote) com halteres',
@@ -198,7 +210,13 @@
 
     const STORAGE_KEY = 'meu_treino_sup_inf_v4';
     const OLD_KEY = 'meu_treino_sup_inf_v3';
-    const WEEKDAY = { 1: 'supA', 4: 'supA', 2: 'infA', 5: 'infA', 3: 'supB', 6: 'supB' };
+    const WEEKDAY = { 1: 'supA', 2: 'infA', 4: 'supB', 5: 'infA' };
+    const DAY_NAMES = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+    // Treino de hoje ou, em dia de descanso, o próximo.
+    function nextWorkout() {
+      const d = new Date().getDay();
+      for (let i = 0; i < 7; i++) { const day = (d + i) % 7; if (WEEKDAY[day]) return { id: WEEKDAY[day], day, rest: i > 0 }; }
+    }
     const IDLE_MS = 3 * 60 * 60 * 1000;
 
     const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -391,6 +409,9 @@
         if (isDone(ex)) done++;
       });
       const total = workout.exercises.length;
+      const next = nextWorkout(), restEl = document.getElementById('restNote');
+      restEl.hidden = !next.rest;
+      if (next.rest) restEl.textContent = `Hoje é descanso${new Date().getDay() === 3 ? ', ou 20 min de bike leve' : ''}. Próximo treino: ${WORKOUTS.find(w => w.id === next.id).subLabel}, ${DAY_NAMES[next.day]}.`;
       workoutTitleEl.textContent = workout.subLabel;
       progressTextEl.textContent = `${done} de ${total} exercícios`;
       progressSegsEl.innerHTML = workout.exercises.map(ex => `<i class="${isDone(ex) ? 'on' : doneSets(ex) ? 'part' : ''}"></i>`).join('');
@@ -633,7 +654,7 @@
     function renderHistory() {
       const d = new Date(); d.setDate(d.getDate() - (d.getDay() + 6) % 7);
       const week = state.history.filter(h => h.date >= dateKey(d)).length;
-      document.getElementById('histWeek').textContent = `Esta semana: ${week} de 6 treinos`;
+      document.getElementById('histWeek').textContent = `Esta semana: ${week} de ${Object.keys(WEEKDAY).length} treinos`;
       document.getElementById('histList').innerHTML = state.history.slice(0, 30).map(h => {
         const w = WORKOUTS.find(x => x.id === h.dayId);
         const sets = Object.values(h.items).reduce((t, i) => t + i.sets, 0);
@@ -769,7 +790,7 @@
       foodGoalKEl.value = state.goalK || ''; saveState(); renderFood();
     });
 
-    function openToday() { const id = WEEKDAY[new Date().getDay()]; if (id) state.activeDayId = id; }
+    function openToday() { state.activeDayId = nextWorkout().id; }
     let shownDate = dateKey();
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState !== 'visible') return;
