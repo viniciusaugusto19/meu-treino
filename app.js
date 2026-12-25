@@ -211,16 +211,25 @@
 
     // Aceita só o formato esperado, inclusive em backup restaurado.
     function cleanState(raw) {
-      const out = { activeDayId: 'supA', checks: {}, notes: {}, sessions: {}, history: [], autoRest: true, food: {}, goal: 120 };
+      const out = { activeDayId: 'supA', checks: {}, notes: {}, sessions: {}, history: [], autoRest: true, food: {}, goal: 120, goalK: 0, weights: {} };
       if (!isObj(raw)) return out;
       const day = id => WORKOUTS.some(w => w.id === id);
       const txt = v => String(v == null ? '' : v).slice(0, 60);
       if (day(raw.activeDayId)) out.activeDayId = raw.activeDayId;
       if (raw.autoRest === false) out.autoRest = false;
       if (Number(raw.goal) >= 40 && Number(raw.goal) <= 300) out.goal = Math.round(Number(raw.goal));
+      if (Number(raw.goalK) >= 1500 && Number(raw.goalK) <= 6000) out.goalK = Math.round(Number(raw.goalK));
+      if (isObj(raw.weights)) Object.keys(raw.weights).filter(k => /^\d{4}-\d\d-\d\d$/.test(k)).sort().slice(-400).forEach(k => {
+        const v = Number(raw.weights[k]);
+        if (v >= 35 && v <= 250) out.weights[k] = Math.round(v * 10) / 10;
+      });
       if (isObj(raw.food)) Object.keys(raw.food).filter(k => /^\d{4}-\d\d-\d\d$/.test(k)).sort().slice(-120).forEach(k => {
         if (!Array.isArray(raw.food[k])) return;
-        const list = raw.food[k].filter(i => isObj(i) && Number(i.g) > 0 && Number(i.g) <= 200).slice(0, 40).map(i => ({ n: txt(i.n), g: Math.round(Number(i.g)) }));
+        const list = raw.food[k].filter(i => isObj(i) && Number(i.g) >= 0 && Number(i.g) <= 200).slice(0, 40).map(i => {
+          const o = { n: txt(i.n), g: Math.round(Number(i.g)) };
+          if (Number.isFinite(i.k) && i.k >= 0 && i.k <= 3000) o.k = Math.round(i.k);
+          return o;
+        });
         if (list.length) out.food[k] = list;
       });
       WORKOUTS.forEach(w => {
@@ -653,47 +662,83 @@
         const raw = JSON.parse(await f.text());
         if (!isObj(raw) || !Array.isArray(raw.history)) throw new Error('formato');
         try { localStorage.setItem(STORAGE_KEY + '_antes', JSON.stringify(state)); } catch (e) {}
-        const keep = { food: state.food, goal: state.goal };
-        state = cleanState(raw); if (!isObj(raw.food)) Object.assign(state, keep); rollover(); saveState(); stopAllAnimations(); renderAll(); renderHistory();
+        const keep = { food: state.food, goal: state.goal, goalK: state.goalK, weights: state.weights };
+        state = cleanState(raw); ['food', 'goal', 'goalK', 'weights'].forEach(k => { if (!(k in raw)) state[k] = keep[k]; }); rollover(); saveState(); stopAllAnimations(); renderAll(); renderHistory();
         backupMsg.textContent = 'Cópia restaurada.';
       } catch (e) { backupMsg.textContent = 'Este arquivo não é uma cópia do Meu Treino. Nada foi alterado.'; }
     });
 
-    // Comida: proteína do dia. Valores aproximados por porção pronta.
+    // Comida: proteína (g) e calorias do dia. Valores aproximados por porção pronta.
     const FOODS = [
-      ['Almoço', [['Frango, arroz e legumes', 45], ['Carne desfiada, arroz e salada', 40], ['Filé de frango (130 g)', 40], ['Bife (120 g)', 34], ['Concha de feijão', 5]]],
-      ['Janta leve', [['Omelete de 3 ovos com queijo', 25], ['Salada com frango', 30], ['Sanduíche de atum com queijo', 27], ['Sopa com carne ou frango', 30]]],
-      ['Café e lanche', [['Ovo', 6], ['Copo de leite', 6], ['Fatia de queijo', 7], ['Dose de whey', 24], ['Lata de atum', 22]]]
+      ['Almoço', [['Frango, arroz e legumes', 45, 620], ['Carne desfiada, arroz e salada', 40, 800], ['Filé de frango (130 g)', 40, 220], ['Bife (120 g)', 34, 270], ['Arroz, 4 colheres', 3, 130], ['Concha de feijão', 5, 80]]],
+      ['Janta leve', [['Omelete de 3 ovos com queijo', 25, 330], ['Salada com frango', 30, 220], ['Sanduíche de atum com queijo', 27, 350], ['Sopa com carne ou frango', 30, 280]]],
+      ['Café e lanche', [['Ovo', 6, 75], ['Copo de leite', 6, 120], ['Fatia de queijo', 7, 95], ['Dose de whey', 24, 120], ['Lata de atum', 22, 120], ['Pão francês', 4, 140], ['Banana', 1, 90], ['Copo de suco', 1, 110]]]
     ];
     const foodModal = document.getElementById('foodModal');
-    const foodGoalEl = document.getElementById('foodGoal');
+    const foodGoalEl = document.getElementById('foodGoal'), foodGoalKEl = document.getElementById('foodGoalK');
+    const KCAL = Object.fromEntries(FOODS.flatMap(([, list]) => list.map(([n, , k]) => [n, k])));
+    const kcalOf = i => i.k ?? KCAL[i.n] ?? 0;
     const foodTotal = k => (state.food[k] || []).reduce((t, i) => t + i.g, 0);
+    const kcalTotal = k => (state.food[k] || []).reduce((t, i) => t + kcalOf(i), 0);
+    const num = v => v.toLocaleString('pt-BR');
+    const kg = v => v.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    const daysAgo = n => { const d = new Date(); d.setDate(d.getDate() - n); return dateKey(d); };
     document.getElementById('foodQuick').innerHTML = FOODS.map(([title, list], a) => `
       <h4>${title}</h4>
-      <div class="food-chips">${list.map(([n, g], b) => `<button type="button" class="food-chip" data-food="${a}-${b}">${n} <b>${g} g</b></button>`).join('')}</div>`).join('');
+      <div class="food-chips">${list.map(([n, g, k], b) => `<button type="button" class="food-chip" data-food="${a}-${b}">${n}<small><b>${g} g</b>, ${k} kcal</small></button>`).join('')}</div>`).join('');
     function renderFood() {
-      const today = dateKey(), total = foodTotal(today), left = state.goal - total;
-      document.getElementById('foodTotal').innerHTML = `<strong>${total} g</strong> de ${state.goal} g`;
+      const today = dateKey(), total = foodTotal(today), left = state.goal - total, kcal = kcalTotal(today), leftK = state.goalK - kcal;
+      document.getElementById('foodTotal').innerHTML = `<strong>${total} g</strong> de ${state.goal} g de proteína`;
       document.getElementById('foodBar').style.width = `${Math.min(100, total / state.goal * 100)}%`;
       document.getElementById('foodLeft').textContent = left > 0 ? `Faltam ${left} g de proteína hoje.` : 'Meta de proteína batida hoje.';
+      document.getElementById('kcalTotal').innerHTML = `<strong>${num(kcal)}</strong> ${state.goalK ? `de ${num(state.goalK)} ` : ''}kcal`;
+      document.getElementById('kcalTrack').hidden = !state.goalK;
+      document.getElementById('kcalBar').style.width = state.goalK ? `${Math.min(100, kcal / state.goalK * 100)}%` : 0;
+      document.getElementById('kcalLeft').textContent = !state.goalK ? 'Sem meta de calorias. Dá para definir no fim desta tela.' : leftK > 0 ? `Faltam cerca de ${num(leftK)} kcal hoje.` : 'Meta de calorias atingida hoje.';
       document.getElementById('foodList').innerHTML = (state.food[today] || []).map((it, i) => `
-        <div class="hist-item"><span>${esc(it.n)}</span><span class="food-right"><strong>${it.g} g</strong><button type="button" class="food-del" data-del="${i}" aria-label="Remover ${esc(it.n)}">&times;</button></span></div>`).join('')
+        <div class="hist-item"><span>${esc(it.n)}</span><span class="food-right"><span><strong>${it.g} g</strong>, ${num(kcalOf(it))} kcal</span><button type="button" class="food-del" data-del="${i}" aria-label="Remover ${esc(it.n)}">&times;</button></span></div>`).join('')
         || '<p>Toque no que você comeu para somar.</p>';
-      const from = new Date(); from.setDate(from.getDate() - 7);
-      const days = Object.keys(state.food).filter(k => k >= dateKey(from) && k < today);
+      const days = Object.keys(state.food).filter(k => k >= daysAgo(7) && k < today), avg = fn => Math.round(days.reduce((t, k) => t + fn(k), 0) / days.length);
       document.getElementById('foodAvg').textContent = days.length
-        ? `Média dos últimos dias anotados: ${Math.round(days.reduce((t, k) => t + foodTotal(k), 0) / days.length)} g (${days.length} ${days.length === 1 ? 'dia' : 'dias'}).` : '';
+        ? `Média dos últimos dias anotados: ${avg(foodTotal)} g e ${num(avg(kcalTotal))} kcal (${days.length} ${days.length === 1 ? 'dia' : 'dias'}).` : '';
+      renderWeight();
     }
-    function addFood(n, g) {
-      const k = dateKey(), list = state.food[k] || (state.food[k] = []);
+
+    // Peso: compara a média dos últimos 7 dias com a dos 7 anteriores.
+    function renderWeight() {
+      const keys = Object.keys(state.weights).sort().reverse(), today = dateKey();
+      const now = keys.filter(k => k > daysAgo(7) && k <= today), before = keys.filter(k => k > daysAgo(14) && k <= daysAgo(7));
+      const mean = list => list.reduce((t, k) => t + state.weights[k], 0) / list.length;
+      document.getElementById('weightAvg').innerHTML = now.length ? `<strong>${kg(mean(now))} kg</strong> de média em 7 dias` : '';
+      let msg = 'Pese-se 3 ou 4 vezes por semana, ao acordar. Vale a média, não o dia.';
+      if (now.length >= 3 && before.length >= 3) {
+        const d = Math.round((mean(now) - mean(before)) * 10) / 10, how = `${d > 0 ? '+' : ''}${kg(d)} kg em relação à semana anterior. `;
+        msg = how + (d < -0.3 ? 'Está caindo rápido: coma um pouco mais para não perder músculo.'
+          : d < -0.1 ? 'Queda leve, boa para definir sem perder músculo.'
+          : d <= 0.1 ? 'Estável: você está comendo perto da manutenção.'
+          : 'Subindo: você está comendo acima da manutenção. Acompanhe também a cintura.');
+      } else if (now.length) msg = 'A comparação aparece com 3 pesagens nesta semana e 3 na anterior.';
+      document.getElementById('weightMsg').textContent = msg;
+      document.getElementById('weightList').innerHTML = keys.slice(0, 5).map(k => `
+        <div class="hist-item"><span>${brDate(k)}</span><span class="food-right"><strong>${kg(state.weights[k])} kg</strong><button type="button" class="food-del" data-delw="${k}" aria-label="Remover peso de ${brDate(k)}">&times;</button></span></div>`).join('');
+    }
+    document.getElementById('weightForm').addEventListener('submit', e => {
+      e.preventDefault();
+      const el = document.getElementById('weightInput'), v = Number(el.value.trim().replace(',', '.'));
+      if (!(v >= 35 && v <= 250)) { document.getElementById('weightMsg').textContent = 'Digite o peso em kg, como 70,4.'; return el.focus(); }
+      state.weights[dateKey()] = Math.round(v * 10) / 10; el.value = ''; saveState(); renderWeight();
+    });
+    function addFood(n, g, k) {
+      const d = dateKey(), list = state.food[d] || (state.food[d] = []);
       if (list.length >= 40) return;
-      list.push({ n, g }); saveState(); renderFood();
+      list.push({ n, g, k }); saveState(); renderFood();
     }
-    document.getElementById('openFoodBtn').addEventListener('click', () => { foodGoalEl.value = state.goal; renderFood(); foodModal.classList.add('open'); });
+    document.getElementById('openFoodBtn').addEventListener('click', () => { foodGoalEl.value = state.goal; foodGoalKEl.value = state.goalK || ''; renderFood(); foodModal.classList.add('open'); });
     document.getElementById('closeFoodBtn').addEventListener('click', () => foodModal.classList.remove('open'));
     foodModal.addEventListener('click', e => {
       if (e.target === foodModal) return foodModal.classList.remove('open');
-      const chip = e.target.closest('[data-food]'), del = e.target.closest('[data-del]');
+      const chip = e.target.closest('[data-food]'), del = e.target.closest('[data-del]'), delW = e.target.closest('[data-delw]');
+      if (delW) { delete state.weights[delW.dataset.delw]; saveState(); renderWeight(); }
       if (chip) { const [a, b] = chip.dataset.food.split('-'); addFood(...FOODS[a][1][b]); }
       if (del) {
         const k = dateKey(), list = state.food[k] || [];
@@ -703,14 +748,25 @@
     });
     document.getElementById('foodForm').addEventListener('submit', e => {
       e.preventDefault();
-      const n = document.getElementById('foodName'), g = document.getElementById('foodGrams'), v = Math.round(Number(g.value));
-      if (!(v > 0 && v <= 200)) return g.focus();
-      addFood(n.value.trim().slice(0, 60) || 'Outro', v); n.value = ''; g.value = '';
+      const n = document.getElementById('foodName'), g = document.getElementById('foodGrams'), k = document.getElementById('foodKcal');
+      const vg = Math.round(Number(g.value)), vk = Math.round(Number(k.value));
+      if (!(vg >= 0 && vg <= 200)) return g.focus();
+      if (!(vk >= 0 && vk <= 3000)) return k.focus();
+      if (!vg && !vk) return g.focus();
+      addFood(n.value.trim().slice(0, 60) || 'Outro', vg, vk); n.value = g.value = k.value = '';
     });
     foodGoalEl.addEventListener('change', () => {
       const v = Math.round(Number(foodGoalEl.value));
       if (v >= 40 && v <= 300) { state.goal = v; saveState(); }
       foodGoalEl.value = state.goal; renderFood();
+    });
+    foodGoalKEl.addEventListener('change', () => {
+      const v = Math.round(Number(foodGoalKEl.value)), note = document.getElementById('goalKNote');
+      note.textContent = '';
+      if (!foodGoalKEl.value.trim()) state.goalK = 0;
+      else if (v >= 1500 && v <= 6000) state.goalK = v;
+      else note.textContent = 'Use um valor entre 1.500 e 6.000 kcal. Abaixo disso, só com acompanhamento profissional.';
+      foodGoalKEl.value = state.goalK || ''; saveState(); renderFood();
     });
 
     function openToday() { const id = WEEKDAY[new Date().getDay()]; if (id) state.activeDayId = id; }
