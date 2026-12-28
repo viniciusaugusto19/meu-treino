@@ -9,6 +9,7 @@ App de treino Superior / Inferior, 4 dias por semana, feito para o celular. Func
 - Guarda carga e reps, mostra a última vez e avisa quando subir a carga
 - Mostra a animação e os pontos de postura de cada exercício
 - Soma proteína e calorias do dia e compara a média semanal do peso
+- Três modos: Halteres, Misto e Calistenia (só peso do corpo), com trilhas do iniciante ao avançado
 - Muda o treino com IA: inclui ou troca exercícios, dá ênfase a um músculo e analisa fotos do shape
 - Salva e restaura uma cópia dos dados
 
@@ -33,4 +34,4 @@ Pedidos, fotos e as cargas dos últimos treinos vão para o Google. Na chave gr�
 
 ## Mudar o treino
 
-Pelo app, use a **IA**. Edite a lista `WORKOUTS` no `app.js`. Mantenha o `id` de cada exercício para não perder o histórico dele.
+Pelo app, use a **IA**. Os treinos originais ficam em `WORKOUTS`, no `app.js`; as trilhas e os modos, em `TRACKS` e `MODES`, no `calistenia.js`. Mantenha o `id` de cada exercício para não perder o histórico dele.

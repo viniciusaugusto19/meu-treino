@@ -1,6 +1,6 @@
 // Busca a versão nova na internet; sem conexão, usa a última salva.
-const CACHE = 'meu-treino-v9';
-const FILES = ['./', 'index.html', 'app.js', 'ia.js', 'figuras.js', 'manifest.json', 'icon.svg'];
+const CACHE = 'meu-treino-v10';
+const FILES = ['./', 'index.html', 'app.js', 'ia.js', 'figuras.js', 'calistenia.js', 'manifest.json', 'icon.svg'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
