@@ -194,6 +194,7 @@
     /* Modos e trilhas */
     .mode-pill { display: flex; width: 100%; gap: 5px; margin-top: 12px; padding: 11px 14px; border: 1px solid var(--linha); border-radius: 12px; background: var(--card); text-align: left; }
     .mode-pill span { margin-left: auto; color: var(--apagado); text-decoration: underline; text-underline-offset: 3px; }
+    #calGoBox { border-top: 1px solid var(--linha); } #calGoBox[hidden] { display: none; }
     .mode-list { display: grid; gap: 8px; margin-top: 8px; }
     .mode-btn { padding: 12px 14px; border: 1px solid var(--linha); border-radius: 12px; background: var(--quadro); text-align: left; }
     .mode-btn.active { border-color: var(--verde); box-shadow: inset 0 0 0 1px var(--verde); }
@@ -396,6 +397,7 @@
           <div class="ai-actions"><button type="button" id="retestBtn" class="btn-timer-sub">Refazer o teste</button></div>
         </div>
       </div>
+      <div class="modal-foot" id="calGoBox"><button type="button" id="calGoBtn" class="btn-full"></button></div>
     </div>
   </div>
 
@@ -480,9 +482,9 @@
     </div>
   </div>
 
-  <script src="figuras.js?v=10"></script>
-  <script src="calistenia.js?v=10"></script>
-  <script src="app.js?v=10"></script>
-  <script src="ia.js?v=10"></script>
+  <script src="figuras.js?v=11"></script>
+  <script src="calistenia.js?v=11"></script>
+  <script src="app.js?v=11"></script>
+  <script src="ia.js?v=11"></script>
 </body>
 </html>
