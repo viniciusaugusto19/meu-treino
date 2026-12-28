@@ -321,6 +321,7 @@ const SCENES = {
 // Posição inicial de cada exercício (0 = topo); os demais começam no fundo.
 const START = { goblet_squat: 0, rdl: 0, lunge: 0, bench_flat: 0, bench_incline: 0, bike: 0.07, plank: 0.5, arm_biset: 1 };
 const SINGLE = { bike: 1, plank: 1, arm_biset: 1 };
+const HOLD = { plank: 1 };
 
 // pair: em vez de um boneco animado, mostra lado a lado o início e o fim do movimento.
 function drawExerciseFrame(ctx, w, h, type, p, pulse, isEcc, pair) {
