@@ -191,6 +191,24 @@
     .food-goal { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
     .food-goal input { width: 118px; margin: 0; }
 
+    /* Modos e trilhas */
+    .mode-pill { display: flex; width: 100%; gap: 5px; margin-top: 12px; padding: 11px 14px; border: 1px solid var(--linha); border-radius: 12px; background: var(--card); text-align: left; }
+    .mode-pill span { margin-left: auto; color: var(--apagado); text-decoration: underline; text-underline-offset: 3px; }
+    .mode-list { display: grid; gap: 8px; margin-top: 8px; }
+    .mode-btn { padding: 12px 14px; border: 1px solid var(--linha); border-radius: 12px; background: var(--quadro); text-align: left; }
+    .mode-btn.active { border-color: var(--verde); box-shadow: inset 0 0 0 1px var(--verde); }
+    .mode-btn strong, .mode-btn span { display: block; } .mode-btn strong { font-size: 16px; } .mode-btn span { color: var(--apagado); margin-top: 2px; }
+    .level-box { margin-top: 12px; padding: 12px; border-radius: 10px; background: var(--quadro); font-size: 14px; }
+    .level-box > span { display: block; color: var(--apagado); } .level-box span strong { color: var(--giz); } .level-box .btn-full { display: block; margin-top: 10px; }
+    .level-dots, .level-box > .level-dots { display: flex; gap: 4px; margin: 8px 0; }
+    .level-dots i { flex: 1; height: 5px; border-radius: 3px; background: var(--linha); } .level-dots i.on { background: var(--verde); }
+    .notes-grid.one { grid-template-columns: 1fr; }
+    .test-row { display: grid; grid-template-columns: 1fr 88px; align-items: center; gap: 12px; margin-top: 10px; } .test-row .field-input { margin-top: 0; }
+    .test-row small { display: block; font-size: 13px; color: var(--apagado); }
+    .evo { padding: 14px 0; border-top: 1px solid var(--linha); } .evo > div:first-child { display: flex; justify-content: space-between; gap: 8px; }
+    .evo span { font-size: 13px; color: var(--apagado); } .modal-box .evo-now { color: var(--giz); }
+    .evo-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+
     /* Treinador com IA */
     .ai-text { width: 100%; min-height: 92px; resize: vertical; line-height: 1.4; font: inherit; font-size: 16px; color: inherit; margin-top: 8px; }
     .ai-actions { display: grid; gap: 8px; margin-top: 10px; }
@@ -240,6 +258,7 @@
         <span id="progressText" class="progress-count"></span>
       </div>
       <div id="progressSegs" class="progress-segs" aria-hidden="true"></div>
+      <button type="button" id="modeBtn" class="mode-pill">Modo: <strong id="modeName"></strong><span>Trocar</span></button>
       <p id="restNote" class="rest-note" hidden></p>
     </section>
     <section id="exerciseList" class="exercise-list"></section>
@@ -351,6 +370,35 @@
     </div>
   </div>
 
+  <div id="calModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Modo de treino">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>Modo de treino</h3>
+        <button type="button" id="closeCalBtn" class="modal-close" aria-label="Fechar">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="modal-box"><div id="modeList" class="mode-list"></div><p>O histórico de todos os modos continua salvo.</p></div>
+        <form id="testForm" class="modal-box" novalidate hidden>
+          <h4>Teste inicial</h4>
+          <p>Quantas você faz sem parar, com técnica limpa? Aqueça antes e pare 1 rep antes de falhar. Na dúvida, deixe em branco e comece do primeiro nível.</p>
+          <label class="test-row"><span>Barra fixa livre<small>repetições</small></span><input name="barra" class="field-input" type="number" inputmode="numeric" min="0" max="300" placeholder="0" /></label>
+          <label class="test-row"><span>Flexão de braço<small>no chão, corpo reto</small></span><input name="flexao" class="field-input" type="number" inputmode="numeric" min="0" max="300" placeholder="0" /></label>
+          <label class="test-row"><span>Flexão pike<small>mãos e pés no chão, quadril alto</small></span><input name="pike" class="field-input" type="number" inputmode="numeric" min="0" max="300" placeholder="0" /></label>
+          <label class="test-row"><span>Agachamento livre<small>sem peso, até embaixo</small></span><input name="agacha" class="field-input" type="number" inputmode="numeric" min="0" max="300" placeholder="0" /></label>
+          <label class="test-row"><span>Ponte com uma perna<small>de cada lado</small></span><input name="ponte" class="field-input" type="number" inputmode="numeric" min="0" max="300" placeholder="0" /></label>
+          <label class="test-row"><span>Prancha<small>segundos</small></span><input name="prancha" class="field-input" type="number" inputmode="numeric" min="0" max="300" placeholder="0" /></label>
+          <div class="ai-actions"><button type="submit" class="btn-full">Montar meu treino</button></div>
+        </form>
+        <div id="evoBox" class="modal-box" hidden>
+          <h4>Sua evolução</h4>
+          <p>Bata o topo da faixa em todas as séries, em 2 treinos seguidos, e o app oferece o próximo nível. Níveis avançados levam meses. Se ficou pesado demais, volte um.</p>
+          <div id="evoList"></div>
+          <div class="ai-actions"><button type="button" id="retestBtn" class="btn-timer-sub">Refazer o teste</button></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="aiModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Treinador com IA">
     <div class="modal-card">
       <div class="modal-head">
@@ -385,7 +433,7 @@
         <div id="aiFoot" class="modal-box" hidden>
           <div class="ai-actions">
             <button type="button" id="aiUndo" class="btn-timer-sub">Desfazer a última mudança</button>
-            <button type="button" id="aiOriginal" class="btn-timer-sub">Voltar ao treino original</button>
+            <button type="button" id="aiOriginal" class="btn-timer-sub">Voltar ao treino padrão do modo</button>
             <button type="button" id="aiForget" class="btn-quiet">Apagar minha chave deste aparelho</button>
           </div>
           <p>Seu pedido, o treino e as cargas dos últimos treinos vão para o Google. A IA pode errar e não substitui um profissional. Com dor aguda, pare e procure um médico.</p>
@@ -432,8 +480,9 @@
     </div>
   </div>
 
-  <script src="figuras.js?v=9"></script>
-  <script src="app.js?v=9"></script>
-  <script src="ia.js?v=9"></script>
+  <script src="figuras.js?v=10"></script>
+  <script src="calistenia.js?v=10"></script>
+  <script src="app.js?v=10"></script>
+  <script src="ia.js?v=10"></script>
 </body>
 </html>
