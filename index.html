@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta http-equiv="Content-Security-Policy" content="connect-src 'self' https://generativelanguage.googleapis.com" />
   <title>Meu Treino — Superior / Inferior</title>
   <meta name="theme-color" content="#17181a" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -79,6 +80,7 @@
     .play-tag { right: 8px; bottom: 6px; padding: 7px 11px; border-radius: 999px; background: var(--card); color: var(--giz); font-weight: 600; }
     .ex-card.all-done .motion-canvas { opacity: 0.45; }
 
+    .figure.plain { height: 44px; } .figure.plain.open { height: 44px; }
     .anim-panel { display: none; padding: 12px 14px 14px; background: var(--quadro); border-top: 1px solid var(--linha); }
     .anim-panel.open { display: block; }
     .phase-label { display: block; font-size: 14px; font-weight: 700; color: var(--verde); margin-bottom: 6px; }
@@ -188,7 +190,26 @@
     .food-form .btn-timer-sub { grid-column: 1 / -1; }
     .food-goal { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
     .food-goal input { width: 118px; margin: 0; }
-    @media (max-width: 480px) { .brand-sub { display: none; } .brand-title { font-size: 17px; white-space: nowrap; } .header-top { gap: 6px; } .header-actions .btn-pill { padding: 8px 10px; } }
+
+    /* Treinador com IA */
+    .ai-text { width: 100%; min-height: 92px; resize: vertical; line-height: 1.4; font: inherit; font-size: 16px; color: inherit; margin-top: 8px; }
+    .ai-actions { display: grid; gap: 8px; margin-top: 10px; }
+    .modal-body [hidden] { display: none; }
+    .btn-full:disabled, .btn-timer-sub:disabled { opacity: 0.5; cursor: default; }
+    .ai-photos { display: flex; gap: 8px; margin-top: 10px; }
+    .ai-photos:empty { display: none; }
+    .ai-photo { position: relative; width: 84px; height: 112px; border-radius: 10px; overflow: hidden; background: var(--quadro); }
+    .ai-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .ai-photo button { position: absolute; top: 4px; right: 4px; width: 30px; height: 30px; border: 0; border-radius: 50%; background: rgba(16, 17, 19, 0.85); font-size: 19px; line-height: 1; }
+    .ai-reply { white-space: pre-line; overflow-wrap: anywhere; font-size: 15px; }
+    .modal-box p.ai-reply { color: var(--giz); }
+    .ai-changes { margin: 12px 0 0; padding: 0; list-style: none; }
+    .ai-changes li { padding: 10px 0; border-top: 1px solid var(--linha); }
+    .ai-changes span { display: block; font-size: 13px; color: var(--apagado); }
+    .modal-box p.ai-error { color: #ff8a8d; }
+    .day-actions { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+    .day-actions .btn-timer-sub { width: 100%; }
+    @media (max-width: 480px) { .brand-sub { display: none; } .brand-title { font-size: 17px; white-space: nowrap; } .header-top { gap: 6px; } .header-actions { gap: 4px; } .header-actions .btn-pill { padding: 9px 8px; font-size: 13px; } }
     @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
   </style>
 </head>
@@ -202,6 +223,7 @@
           <p class="brand-sub">Semana 1, superior e inferior</p>
         </div>
         <div class="header-actions">
+          <button type="button" id="openAiBtn" class="btn-pill" aria-label="Treinador com IA">IA</button>
           <button type="button" id="openFoodBtn" class="btn-pill">Comida</button>
           <button type="button" id="openTipsBtn" class="btn-pill">Dicas</button>
           <button type="button" id="openHistBtn" class="btn-pill">Histórico</button>
@@ -221,7 +243,10 @@
       <p id="restNote" class="rest-note" hidden></p>
     </section>
     <section id="exerciseList" class="exercise-list"></section>
-    <button type="button" id="resetDayBtn" class="btn-quiet">Limpar séries deste treino</button>
+    <div class="day-actions">
+      <button type="button" id="aiDayBtn" class="btn-timer-sub">Mudar este treino com a IA</button>
+      <button type="button" id="resetDayBtn" class="btn-quiet">Limpar séries deste treino</button>
+    </div>
   </main>
 
   <div class="timer-fixed">
@@ -326,6 +351,49 @@
     </div>
   </div>
 
+  <div id="aiModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Treinador com IA">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>Treinador com IA</h3>
+        <button type="button" id="closeAiBtn" class="modal-close" aria-label="Fechar">&times;</button>
+      </div>
+      <div class="modal-body" id="aiBody">
+        <form id="aiKeyForm" class="modal-box" novalidate>
+          <h4>Conecte o Gemini</h4>
+          <p>Crie uma chave grátis no Google AI Studio e cole aqui. Ela fica só neste aparelho e não entra na cópia dos dados.</p>
+          <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" class="yt-link">Criar minha chave</a>
+          <input id="aiKey" class="field-input" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="300" placeholder="Cole a chave" aria-label="Chave do Gemini" />
+          <p id="aiKeyMsg" class="ai-error" role="alert"></p>
+          <div class="ai-actions"><button type="submit" class="btn-full">Salvar chave</button></div>
+        </form>
+        <div id="aiMain" hidden>
+          <div class="modal-box">
+            <div id="aiChips" class="food-chips"></div>
+            <textarea id="aiText" class="field-input ai-text" maxlength="1000" placeholder="Ex.: quero dar mais ênfase no peito" aria-label="Seu pedido"></textarea>
+            <div id="aiPhotos" class="ai-photos"></div>
+            <p id="aiPhotoNote" hidden>As fotos vão para o Google e não ficam salvas no app. Com chave grátis, o Google pode usar o que você envia e revisores podem ver. Tire sem o rosto, de short, com boa luz.</p>
+            <div class="ai-actions">
+              <button type="button" id="aiPhotoBtn" class="btn-timer-sub">Colocar foto do shape</button>
+              <button type="button" id="aiSend" class="btn-full">Enviar</button>
+            </div>
+            <input type="file" id="aiFile" accept="image/*" multiple hidden />
+            <p id="aiStatus" role="status"></p>
+            <p id="aiError" class="ai-error" role="alert"></p>
+          </div>
+        </div>
+        <div id="aiResult" class="modal-box" hidden></div>
+        <div id="aiFoot" class="modal-box" hidden>
+          <div class="ai-actions">
+            <button type="button" id="aiUndo" class="btn-timer-sub">Desfazer a última mudança</button>
+            <button type="button" id="aiOriginal" class="btn-timer-sub">Voltar ao treino original</button>
+            <button type="button" id="aiForget" class="btn-quiet">Apagar minha chave deste aparelho</button>
+          </div>
+          <p>Seu pedido, o treino e as cargas dos últimos treinos vão para o Google. A IA pode errar e não substitui um profissional. Com dor aguda, pare e procure um médico.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="histModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Histórico">
     <div class="modal-card">
       <div class="modal-head">
@@ -364,7 +432,8 @@
     </div>
   </div>
 
-  <script src="figuras.js?v=7"></script>
-  <script src="app.js?v=7"></script>
+  <script src="figuras.js?v=8"></script>
+  <script src="app.js?v=8"></script>
+  <script src="ia.js?v=8"></script>
 </body>
 </html>
