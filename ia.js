@@ -17,8 +17,13 @@
 
 CONTEXTO
 - Objetivo: ganhar músculo definindo aos poucos. Sessões de 30 a 45 minutos.
-- Equipamento: barra fixa, kit de elásticos, bike ergométrica e halteres com 38 kg de anilhas no total. Sem banco, sem máquinas, sem barra longa. Não proponha exercício que exija outra coisa.
+- Siga o modo de treino informado em MODO. No modo "cali", proponha só exercícios com o peso do corpo: nada de halteres, anilhas, bike ou carga; barra fixa vale, e elástico só como ajuda.
+- Equipamento que existe em casa: barra fixa, kit de elásticos, bike ergométrica e halteres com 38 kg de anilhas no total. Sem banco, sem máquinas, sem barra longa. Não proponha exercício que exija outra coisa.
 - Dias: supA na segunda, infA na terça e na sexta (o mesmo treino, conta 2 vezes na semana), supB na quinta.
+
+TRILHAS DE CALISTENIA
+- Exercícios com id que começa com cal_ são trilhas: o app mostra o nível atual e sobe quando a pessoa bate o topo em 2 treinos seguidos. Neles você só pode ajustar series e descanso, remover ou trocar. Nunca crie exercício novo igual a um nível de trilha: use "existente" com o id da trilha.
+- Você não muda o nível. Se achar que deve subir ou voltar, diga para abrir Modo de treino, no topo da tela, e explique por quê. Não recomende pular níveis.
 
 REGRAS
 - Só proponha mudanças em "mudancas" quando a pessoa pedir mudança ou quando a análise justificar. Pergunta simples: lista vazia.
@@ -41,7 +46,7 @@ SEGURANÇA
 
 FORMATO DE CADA MUDANÇA
 - acao "ajustar": muda series, faixa ou descanso de exercicio_id. "remover": tira exercicio_id. "trocar": exercicio_id sai e entra o novo. "incluir": entra o novo, depois de depois_de (id do mesmo dia) ou no fim.
-- Para o novo exercício, se ele já existe no treino original, preencha só existente com o id. Senão, preencha nome, musculo, dica e 3 pontos de postura (2 certos, 1 erro comum).
+- Para o novo exercício, se ele já existe no treino original ou é uma trilha, preencha só existente com o id. Senão, preencha nome, musculo, dica e 3 pontos de postura (2 certos, 1 erro comum).
 - desenho: use um valor da lista só se o movimento for praticamente idêntico; na dúvida, "nenhum".
 - unidade: reps, lado (reps por lado), seg ou min.
 - motivo: uma frase curta.`;
@@ -79,18 +84,23 @@ FORMATO DE CADA MUDANÇA
     return t + ex.sets * work + (ex.sets - 1) * ex.timerSec + 60;
   }, 0) / 60);
   const slug = v => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 40);
-  const entries = day => state.plan[day] || BASE[day].map(ex => ({ id: ex.id }));
+  const entries = day => entriesOf(state, day);
+  const allowed = id => state.mode !== 'cali' || BODYWEIGHT.includes(id);
+  const WEIGHTS = /halter|anilha|barra longa|barra w|m[aá]quina|\bpeso extra|mochila|kettlebell|bike|bicicleta/i;
+  const GEAR = ['bench_flat', 'bench_incline', 'bent_row', 'single_row', 'shoulder_press', 'lat_raise', 'arm_biset', 'goblet_squat', 'rdl', 'lunge', 'calf_raise', 'hip_thrust', 'bike'];
   const volume = ex => ex.sets === 1 ? ex.reps : `${ex.sets} × ${ex.reps}`;
 
   function newEntry(m) {
     const base = { sets: m.series, min: m.min, max: m.max, unit: m.unidade, rest: m.descanso };
+    if (/^cal_/.test(m.existente || '')) return Object.hasOwn(TRACKS, m.existente.slice(4)) ? cleanEntry({ id: m.existente, sets: m.series, rest: m.descanso }) : null;
     if (m.existente && Object.hasOwn(BASE_EX, m.existente)) {
+      if (!allowed(m.existente)) return null;
       const own = BASE[m.dia].some(ex => ex.id === m.existente);
       return cleanEntry(own ? { ...base, id: m.existente } : { ...base, id: `${m.dia}_x_${m.existente}`, ref: m.existente });
     }
     const name = String(m.nome || '').trim();
-    if (!slug(name)) return null;
-    return cleanEntry({ ...base, unit: m.unidade || 'reps', id: `ia_${m.dia}_${slug(name)}`, name, tip: m.dica, muscle: m.musculo, anim: m.desenho,
+    if (!slug(name) || (state.mode === 'cali' && WEIGHTS.test(`${name} ${m.dica || ''}`))) return null;
+    return cleanEntry({ ...base, unit: m.unidade || 'reps', id: `ia_${m.dia}_${slug(name)}`, name, tip: m.dica, muscle: m.musculo, anim: state.mode === 'cali' && GEAR.includes(m.desenho) ? '' : m.desenho,
       posture: (Array.isArray(m.postura) ? m.postura : []).filter(isObj).map(p => ({ ok: p.certo, text: p.texto })) });
   }
 
@@ -100,7 +110,7 @@ FORMATO DE CADA MUDANÇA
     const get = day => plan[day] || (plan[day] = entries(day).map(e => ({ ...e })));
     (Array.isArray(list) ? list : []).filter(isObj).slice(0, 6).forEach(m => {
       if (!Object.hasOwn(DAY, m.dia)) return;
-      const cur = get(m.dia), at = cur.findIndex(e => e.id === m.exercicio_id), old = at >= 0 ? toExercise(cur[at]) : null;
+      const cur = get(m.dia), at = cur.findIndex(e => e.id === m.exercicio_id), old = at >= 0 ? toExercise(cur[at], m.dia) : null;
       const say = title => lines.push({ title, day: m.dia, why: String(m.motivo || '').slice(0, 200) });
       if (m.acao === 'remover') {
         if (!old || cur.length <= 1) return;
@@ -115,7 +125,7 @@ FORMATO DE CADA MUDANÇA
           Object.assign(next, { min: m.min, max: m.max, unit });
         }
         if (between(m.descanso, 15, 300)) next.rest = m.descanso;
-        const clean = cleanEntry(next), now = clean && toExercise(clean);
+        const clean = cleanEntry(next), now = clean && toExercise(clean, m.dia);
         if (!now || (volume(now) === volume(old) && now.timerSec === old.timerSec)) return;
         cur[at] = clean;
         const rest = now.timerSec !== old.timerSec ? `, descanso de ${now.timerSec}s` : '';
@@ -123,9 +133,9 @@ FORMATO DE CADA MUDANÇA
       }
       const add = newEntry(m);
       if (!add || cur.some((e, i) => e.id === add.id && i !== at)) return;
-      const ex = toExercise(add);
+      const ex = toExercise(add, m.dia);
       if (m.acao === 'trocar') {
-        if (!old || old.id === add.id) return;
+        if (!old || cur[at].id === add.id) return;
         cur[at] = add; return say(`Sai: ${old.name}. Entra: ${ex.name}, ${volume(ex)}`);
       }
       if (m.acao !== 'incluir' || cur.length >= MAX_EX) return;
@@ -134,7 +144,7 @@ FORMATO DE CADA MUDANÇA
       say(`Entra: ${ex.name}, ${volume(ex)}`);
     });
     const changed = [...new Set(lines.map(l => l.day))];
-    return { lines, plan: Object.fromEntries(changed.map(d => [d, plan[d]])), time: changed.map(d => `${DAY[d]}: cerca de ${minutes(plan[d].map(toExercise))} min`) };
+    return { lines, plan: Object.fromEntries(changed.map(d => [d, plan[d]])), time: changed.map(d => `${DAY[d]}: cerca de ${minutes(plan[d].map(e => toExercise(e, d)))} min`) };
   }
 
   function setPlan(plan, before) {
@@ -145,10 +155,11 @@ FORMATO DE CADA MUDANÇA
   // ---------- Pedido ----------
   function context() {
     const plan = WORKOUTS.map(w => ({ dia: w.id, minutos: minutes(w.exercises),
-      exercicios: w.exercises.map(ex => ({ id: ex.id, nome: ex.name, musculo: ex.muscle, series: ex.sets, faixa: ex.reps, descanso_s: ex.timerSec })) }));
-    const out = Object.values(BASE).flat().filter(ex => !WORKOUTS.some(w => w.exercises.some(e => e.id === ex.id))).map(ex => ({ id: ex.id, nome: ex.name }));
+      exercicios: w.exercises.map(ex => ({ id: ex.slot || ex.id, nome: ex.name, musculo: ex.muscle, series: ex.sets, faixa: ex.reps, descanso_s: ex.timerSec, ...(ex.track && { nivel: `${ex.level + 1} de ${TRACKS[ex.track].levels.length}` }) })) }));
+    const out = Object.values(BASE).flat().filter(ex => allowed(ex.id) && !WORKOUTS.some(w => w.exercises.some(e => e.id === ex.id))).map(ex => ({ id: ex.id, nome: ex.name }));
     const log = state.history.slice(0, 16).map(h => ({ data: h.date, dia: h.dayId, series: h.items }));
-    return `TREINO ATUAL\n${JSON.stringify(plan)}\n\nDO ORIGINAL, FORA DO TREINO\n${JSON.stringify(out)}\n\nÚLTIMOS TREINOS (weight em kg)\n${JSON.stringify(log)}\n\nHOJE: ${dateKey()}. Dia aberto na tela: ${state.activeDayId}.`;
+    const tracks = TRACK_IDS.map(id => ({ id: `cal_${id}`, atual: TRACKS[id].levels[levels[id] || 0][0], proximo: (TRACKS[id].levels[(levels[id] || 0) + 1] || ['último nível'])[0] }));
+    return `MODO: ${state.mode} (${MODES[state.mode].name}: ${MODES[state.mode].note})\n\nTRILHAS DISPONÍVEIS\n${JSON.stringify(tracks)}\n\nTREINO ATUAL\n${JSON.stringify(plan)}\n\nDO ORIGINAL, FORA DO TREINO\n${JSON.stringify(out)}\n\nÚLTIMOS TREINOS (weight em kg)\n${JSON.stringify(log)}\n\nHOJE: ${dateKey()}. Dia aberto na tela: ${state.activeDayId}.`;
   }
 
   class Fail extends Error {}
@@ -300,7 +311,7 @@ FORMATO DE CADA MUDANÇA
   });
   $('aiForget').addEventListener('click', () => { if (busy) busy.abort(); store.set(KEY, ''); talk = []; paint(); $('aiBody').scrollTop = 0; });
   $('aiUndo').addEventListener('click', () => { setPlan(state.planBefore, null); if (result) finish('Mudança desfeita.'); else paint(); });
-  $('aiOriginal').addEventListener('click', () => { setPlan({}, state.plan); if (result) finish('Treino original de volta.'); else paint(); });
+  $('aiOriginal').addEventListener('click', () => { setPlan({}, state.plan); if (result) finish('O treino padrão deste modo voltou.'); else paint(); });
   $('aiModal').addEventListener('click', e => {
     if (e.target === $('aiModal')) return close();
     const chip = e.target.closest('[data-chip]'), photo = e.target.closest('[data-photo]'), act = e.target.closest('[data-ai]');
