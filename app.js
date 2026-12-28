@@ -212,6 +212,8 @@
     const OLD_KEY = 'meu_treino_sup_inf_v3';
     // Mudanças feitas pelo treinador com IA. O treino original fica em BASE e nunca é alterado.
     const BASE = Object.fromEntries(WORKOUTS.map(w => [w.id, w.exercises.slice()]));
+    MODES.halter.days = Object.fromEntries(Object.entries(BASE).map(([day, list]) => [day, list.map(ex => ({ id: ex.id }))]));
+    let levels = {};   // nível atual de cada trilha, usado por toExercise
     const BASE_EX = Object.fromEntries(Object.values(BASE).flat().map(ex => [ex.id, ex]));
     const UNITS = { reps: ' reps', lado: ' reps/lado', seg: 's', min: ' min' };
     const MAX_EX = 8;
@@ -224,6 +226,7 @@
       if (sets) out.sets = sets;
       if (min && max && max >= min && Object.hasOwn(UNITS, e.unit)) Object.assign(out, { min, max, unit: e.unit });
       if (rest) out.rest = rest;
+      if (Object.hasOwn(TRACKS, e.id.replace(/^cal_/, '')) && e.id.startsWith('cal_')) return { id: e.id, ...(sets && { sets }), ...(rest && { rest }) };
       if (Object.hasOwn(BASE_EX, e.id)) return out;
       if (Object.hasOwn(BASE_EX, e.ref || '')) return { ...out, ref: e.ref };
       if (!s(e.name, 80) || !out.sets || !out.min) return null;
@@ -239,7 +242,8 @@
       });
       return plan;
     }
-    function toExercise(e) {
+    function toExercise(e, day) {
+      if (e.id.startsWith('cal_')) return trackExercise(e, day, levels[e.id.slice(4)]);
       const base = BASE_EX[e.id] || BASE_EX[e.ref];
       const ex = base ? { ...base, id: e.id } : { id: e.id, name: e.name, tip: e.tip, muscle: e.muscle, animType: e.anim, posture: e.posture,
         yt: `https://www.youtube.com/results?search_query=${encodeURIComponent(e.name + ' execução correta')}` };
@@ -248,7 +252,8 @@
       if (e.rest) { ex.timerSec = e.rest; ex.restLabel = `${e.rest}s`; }
       return ex;
     }
-    function applyPlan(plan) { WORKOUTS.forEach(w => { w.exercises = plan[w.id] ? plan[w.id].map(toExercise) : BASE[w.id].slice(); }); }
+    const entriesOf = (st, day) => st.plan[day] || MODES[st.mode].days[day];
+    function applyPlan(st) { levels = st.levels; WORKOUTS.forEach(w => { w.exercises = entriesOf(st, w.id).map(e => toExercise(e, w.id)); }); }
     const WEEKDAY = { 1: 'supA', 2: 'infA', 4: 'supB', 5: 'infA' };
     const DAY_NAMES = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
     // Treino de hoje ou, em dia de descanso, o próximo.
@@ -268,9 +273,15 @@
 
     // Aceita só o formato esperado, inclusive em backup restaurado.
     function cleanState(raw) {
-      const out = { activeDayId: 'supA', checks: {}, notes: {}, sessions: {}, history: [], autoRest: true, food: {}, goal: 120, goalK: 0, weights: {}, plan: {}, planBefore: null };
-      out.plan = cleanPlan(isObj(raw) ? raw.plan : null);
-      applyPlan(out.plan);
+      const out = { activeDayId: 'supA', checks: {}, notes: {}, sessions: {}, history: [], autoRest: true, food: {}, goal: 120, goalK: 0, weights: {}, mode: 'halter', plan: {}, planBefore: null, otherPlans: {}, levels: {}, nextLevels: {}, tested: false };
+      if (isObj(raw)) {
+        if (Object.hasOwn(MODES, raw.mode || '')) out.mode = raw.mode;
+        out.plan = cleanPlan(raw.plan);
+        if (isObj(raw.otherPlans)) Object.keys(MODES).forEach(m => { const other = cleanPlan(raw.otherPlans[m]); if (Object.keys(other).length) out.otherPlans[m] = other; });
+        out.tested = raw.tested === true;
+        ['levels', 'nextLevels'].forEach(k => { if (isObj(raw[k])) TRACK_IDS.forEach(t => { const n = raw[k][t]; if (Number.isInteger(n) && n >= 0 && n < TRACKS[t].levels.length) out[k][t] = n; }); });
+      }
+      applyPlan(out);
       if (!isObj(raw)) return out;
       if (isObj(raw.planBefore)) out.planBefore = cleanPlan(raw.planBefore);
       const day = id => WORKOUTS.some(w => w.id === id);
@@ -354,18 +365,51 @@
         delete state.sessions[w.id];
         changed = true;
       });
+      // Nível novo só entra com o treino do dia encerrado, para não mexer no que já foi marcado.
+      if (Object.keys(state.nextLevels).length && !Object.keys(state.sessions).length) {
+        Object.assign(state.levels, state.nextLevels); state.nextLevels = {}; applyPlan(state); changed = true;
+      }
       if (changed) saveState();
       return changed;
     }
 
+    // Registro do exercício num treino. Na trilha, vale o mesmo nível feito em qualquer dia.
+    const itemOf = (h, ex) => h.items[ex.id] || (ex.hist && h.items[Object.keys(h.items).find(k => k.endsWith(`_${ex.hist}`))]) || null;
+    // Treinos seguidos em que todas as séries chegaram ao topo da faixa. O de hoje só conta quando completo.
+    function streak(ex) {
+      const byDate = {};
+      state.history.forEach(h => {
+        const it = itemOf(h, ex); if (!it) return;
+        const nums = (it.reps.match(/\d+/g) || []).map(Number), hit = it.sets >= ex.sets && nums.length >= ex.sets && nums.every(n => n >= ex.top);
+        byDate[h.date] = byDate[h.date] || hit;
+      });
+      let n = 0;
+      for (const d of Object.keys(byDate).sort().reverse()) { if (byDate[d]) n++; else if (d !== dateKey()) break; }
+      return n;
+    }
+    const WIN = 2;
+    function levelHtml(ex) {
+      const t = TRACKS[ex.track], n = Math.min(WIN, streak(ex)), next = t.levels[ex.level + 1], wait = state.nextLevels[ex.track];
+      const goal = `${ex.sets} séries de ${ex.top}${ex.unit === 'seg' ? 's' : ''}`;
+      let text;
+      if (wait !== undefined && wait !== ex.level) text = `No próximo treino: <strong>${esc(t.levels[wait][0])}</strong>.`;
+      else if (!next) text = 'Último nível da trilha. Agora é ganhar reps com técnica limpa.';
+      else if (n >= WIN) text = `Meta batida em ${WIN} treinos. Se a técnica estava boa, suba para <strong>${esc(next[0])}</strong>.<button type="button" class="btn-full" data-levelup="${ex.track}">Subir de nível</button>`;
+      else text = `Para subir: ${goal} em ${WIN} treinos seguidos (${n} de ${WIN}).`;
+      return `<strong>${esc(t.name)}, nível ${ex.level + 1} de ${t.levels.length}</strong><span class="level-dots">${t.levels.map((_, i) => `<i class="${i <= ex.level ? 'on' : ''}"></i>`).join('')}</span><span>${text}</span>`;
+    }
+    function setLevel(track, n) {
+      if (n === (state.levels[track] || 0)) delete state.nextLevels[track]; else state.nextLevels[track] = n;
+      if (!rollover()) saveState();
+    }
     function lastTimeHtml(ex, workout) {
       const cur = (state.sessions[workout.id] || {}).date || dateKey();
-      const h = state.history.find(e => e.date < cur && e.items[ex.id] && (e.items[ex.id].weight || e.items[ex.id].reps));
+      const h = state.history.find(e => { const it = e.date < cur && itemOf(e, ex); return it && (it.weight || it.reps); });
       if (!h) return '';
-      const it = h.items[ex.id];
-      const parts = [it.weight && `${esc(it.weight)} kg`, it.reps && esc(it.reps)].filter(Boolean).join(' • ');
+      const it = itemOf(h, ex);
+      const parts = [it.weight && `${esc(it.weight)} kg`, it.reps && esc(it.reps) + (ex.unit === 'seg' ? ' s' : '')].filter(Boolean).join(' • ');
       const nums = (it.reps.match(/\d+/g) || []).map(Number);
-      const up = ex.top && nums.length >= minSets(ex) && nums.every(n => n >= ex.top);
+      const up = !ex.track && ex.top && nums.length >= minSets(ex) && nums.every(n => n >= ex.top);
       return `<p class="last-time">Última vez (${brDate(h.date)}): <strong>${parts}</strong>${up ? '<span class="level-up">↑ Topo da faixa em todas as séries. Se a técnica estava boa, suba a carga.</span>' : ''}</p>`;
     }
 
@@ -379,7 +423,7 @@
 
     function smoothStep(t) { return t * t * (3 - 2 * t); }
     function evalCycle(u, mode) {
-      if (mode === 'plank') return { p: 0.5 + 0.5 * Math.sin(u * Math.PI * 2), label: 'Isometria', isEcc: false, bar: u };
+      if (HOLD[mode]) return { p: 0.5 + 0.5 * Math.sin(u * Math.PI * 2), label: 'Isometria', isEcc: false, bar: u };
       if (mode === 'bike') {
         const fast = u < 0.45;
         return { p: u, label: fast ? 'Ritmo firme (30s)' : 'Ritmo leve (60s)', isEcc: !fast, bar: u };
@@ -463,6 +507,7 @@
       restEl.hidden = !next.rest;
       if (next.rest) restEl.textContent = `Hoje é descanso${new Date().getDay() === 3 ? ', ou 20 min de bike leve' : ''}. Próximo treino: ${WORKOUTS.find(w => w.id === next.id).subLabel}, ${DAY_NAMES[next.day]}.`;
       workoutTitleEl.textContent = workout.subLabel;
+      document.getElementById('modeName').textContent = MODES[state.mode].name;
       progressTextEl.textContent = `${done} de ${total} exercícios`;
       progressSegsEl.innerHTML = workout.exercises.map(ex => `<i class="${isDone(ex) ? 'on' : doneSets(ex) ? 'part' : ''}"></i>`).join('');
     }
@@ -511,12 +556,13 @@
                 ${ex.sets > 1 ? `<button type="button" data-timer="${ex.timerSec}" data-label="${esc(ex.name.split(' ')[0])}" class="btn-rest">Descansar ${ex.timerSec}s</button>` : ''}
               </div>
               ${lastTimeHtml(ex, workout)}
-              <div class="notes-grid">
-                <label class="field-label">Carga (kg)
+              ${ex.track ? `<div class="level-box" data-level-ex="${ex.id}">${levelHtml(ex)}</div>` : ''}
+              <div class="notes-grid ${ex.track ? 'one' : ''}">
+                ${ex.track ? '' : `<label class="field-label">Carga (kg)
                   <input type="number" step="0.5" inputmode="decimal" placeholder="10" value="${esc(note.weight)}" data-ex="${ex.id}" data-field="weight" class="field-input note-input" />
-                </label>
-                <label class="field-label">Reps por série
-                  <input type="text" placeholder="10, 10, 9" value="${esc(note.reps)}" data-ex="${ex.id}" data-field="reps" class="field-input note-input" />
+                </label>`}
+                <label class="field-label">${ex.unit === 'seg' ? 'Segundos' : 'Reps'} por série${ex.unit === 'lado' ? ', o lado mais fraco' : ''}
+                  <input type="text" placeholder="${ex.track ? Array(ex.sets).fill(ex.top).join(', ') : '10, 10, 9'}" value="${esc(note.reps)}" data-ex="${ex.id}" data-field="reps" class="field-input note-input" />
                 </label>
               </div>
             </div>
@@ -525,13 +571,22 @@
       }).join('');
       workout.exercises.forEach(ex => { const inst = ensureCanvasAnimation(ex); if (inst) inst.still(); });
 
+      function paintLevel(exId) {
+        const box = document.querySelector(`[data-level-ex="${exId}"]`), ex = workout.exercises.find(e => e.id === exId);
+        if (box && ex) box.innerHTML = levelHtml(ex);
+      }
+      document.querySelectorAll('.level-box').forEach(box => box.addEventListener('click', e => {
+        const b = e.target.closest('[data-levelup]'); if (!b) return;
+        const ex = workout.exercises.find(x => x.id === box.dataset.levelEx);
+        setLevel(ex.track, ex.level + 1); renderAll();
+      }));
       document.querySelectorAll('.set-btn').forEach(btn => {
         btn.addEventListener('click', () => {
           const exId = btn.dataset.ex, setIdx = Number(btn.dataset.set);
           const ex = workout.exercises.find(e => e.id === exId);
           if (!state.checks[exId]) state.checks[exId] = Array(ex.sets).fill(false);
           state.checks[exId][setIdx] = !state.checks[exId][setIdx];
-          recordSession(workout);
+          recordSession(workout); paintLevel(exId);
           if (state.checks[exId][setIdx] && state.autoRest && ex.sets > 1) startTimer(ex.timerSec, `Descanso (${ex.name.split(' ')[0]})`);
           btn.classList.toggle('checked', state.checks[exId][setIdx]);
           btn.setAttribute('aria-pressed', state.checks[exId][setIdx]);
@@ -546,7 +601,7 @@
           const exId = input.dataset.ex;
           if (!state.notes[exId]) state.notes[exId] = { weight: '', reps: '' };
           state.notes[exId][input.dataset.field] = input.value;
-          recordSession(workout);
+          recordSession(workout); paintLevel(exId);
         });
       });
 
@@ -734,7 +789,7 @@
         const raw = JSON.parse(await f.text());
         if (!isObj(raw) || !Array.isArray(raw.history)) throw new Error('formato');
         try { localStorage.setItem(STORAGE_KEY + '_antes', JSON.stringify(state)); } catch (e) {}
-        ['food', 'goal', 'goalK', 'weights', 'plan', 'planBefore'].forEach(k => { if (!(k in raw)) raw[k] = state[k]; });
+        ['food', 'goal', 'goalK', 'weights', 'mode', 'plan', 'planBefore', 'otherPlans', 'levels', 'nextLevels', 'tested'].forEach(k => { if (!(k in raw)) raw[k] = state[k]; });
         state = cleanState(raw); rollover(); saveState(); stopAllAnimations(); renderAll(); renderHistory();
         backupMsg.textContent = 'Cópia restaurada.';
       } catch (e) { backupMsg.textContent = 'Este arquivo não é uma cópia do Meu Treino. Nada foi alterado.'; }
@@ -839,6 +894,47 @@
       else if (v >= 1500 && v <= 6000) state.goalK = v;
       else note.textContent = 'Use um valor entre 1.500 e 6.000 kcal. Abaixo disso, só com acompanhamento profissional.';
       foodGoalKEl.value = state.goalK || ''; saveState(); renderFood();
+    });
+
+    // Modos, teste inicial e evolução
+    const calModal = document.getElementById('calModal'), testForm = document.getElementById('testForm');
+    let testing = false;
+    function renderCal() {
+      const cal = state.mode !== 'halter';
+      document.getElementById('modeList').innerHTML = Object.entries(MODES).map(([id, m]) => `
+        <button type="button" class="mode-btn ${id === state.mode ? 'active' : ''}" data-mode="${id}" aria-pressed="${id === state.mode}"><strong>${m.name}</strong><span>${m.note}</span></button>`).join('');
+      testForm.hidden = !cal || (state.tested && !testing);
+      const evo = document.getElementById('evoBox'); evo.hidden = !cal || !testForm.hidden;
+      document.getElementById('evoList').innerHTML = TRACK_IDS.map(id => {
+        const t = TRACKS[id], now = state.levels[id] || 0, n = state.nextLevels[id] ?? now, next = t.levels[n + 1];
+        return `<div class="evo"><div><strong>${t.name}</strong><span>Nível ${n + 1} de ${t.levels.length}${n !== now ? ', a partir do próximo treino' : ''}</span></div>
+          <p class="evo-now">${esc(t.levels[n][0])}</p><span class="level-dots">${t.levels.map((_, i) => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}</span>
+          <span>${next ? `Depois: ${esc(next[0])}` : 'Último nível'}</span>
+          <div class="evo-btns"><button type="button" class="btn-timer-sub" data-lv="${id}:${n - 1}" ${n ? '' : 'disabled'}>Voltar um nível</button><button type="button" class="btn-timer-sub" data-lv="${id}:${n + 1}" ${next ? '' : 'disabled'}>Avançar</button></div></div>`;
+      }).join('');
+    }
+    function setMode(mode) {
+      if (mode === state.mode) return;
+      const otherPlans = { ...state.otherPlans, [state.mode]: state.plan };
+      state = cleanState({ ...state, mode, plan: otherPlans[mode] || {}, planBefore: null, otherPlans });
+      saveState(); renderAll();
+    }
+    document.getElementById('modeBtn').addEventListener('click', () => { testing = false; renderCal(); calModal.classList.add('open'); });
+    document.getElementById('closeCalBtn').addEventListener('click', () => calModal.classList.remove('open'));
+    document.getElementById('retestBtn').addEventListener('click', () => { testing = true; renderCal(); testForm.scrollIntoView({ block: 'start' }); });
+    calModal.addEventListener('click', e => {
+      if (e.target === calModal) return calModal.classList.remove('open');
+      const m = e.target.closest('[data-mode]'), lv = e.target.closest('[data-lv]');
+      if (m) { setMode(m.dataset.mode); renderCal(); if (!testForm.hidden) testForm.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
+      if (lv) { const [t, n] = lv.dataset.lv.split(':'); setLevel(t, Number(n)); renderCal(); renderAll(); }
+    });
+    testForm.addEventListener('submit', e => {
+      e.preventDefault();
+      const v = Object.fromEntries([...testForm.querySelectorAll('input')].map(i => [i.name, Math.max(0, Math.floor(Number(i.value) || 0))]));
+      Object.entries(levelsFromTest(v)).forEach(([t, n]) => { if (n === (state.levels[t] || 0)) delete state.nextLevels[t]; else state.nextLevels[t] = n; });
+      state.tested = true; testing = false;
+      if (!rollover()) saveState();
+      renderCal(); renderAll(); document.getElementById('evoBox').scrollIntoView({ block: 'start' });
     });
 
     function openToday() { state.activeDayId = nextWorkout().id; }
