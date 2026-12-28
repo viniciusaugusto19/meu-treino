@@ -905,6 +905,9 @@
         <button type="button" class="mode-btn ${id === state.mode ? 'active' : ''}" data-mode="${id}" aria-pressed="${id === state.mode}"><strong>${m.name}</strong><span>${m.note}</span></button>`).join('');
       testForm.hidden = !cal || (state.tested && !testing);
       const evo = document.getElementById('evoBox'); evo.hidden = !cal || !testForm.hidden;
+      const next = nextWorkout();
+      document.getElementById('calGoBox').hidden = !testForm.hidden;
+      document.getElementById('calGoBtn').textContent = next.rest ? `Ver o próximo treino, ${DAY_NAMES[next.day]}` : 'Ir para o treino de hoje';
       document.getElementById('evoList').innerHTML = TRACK_IDS.map(id => {
         const t = TRACKS[id], now = state.levels[id] || 0, n = state.nextLevels[id] ?? now, next = t.levels[n + 1];
         return `<div class="evo"><div><strong>${t.name}</strong><span>Nível ${n + 1} de ${t.levels.length}${n !== now ? ', a partir do próximo treino' : ''}</span></div>
@@ -920,6 +923,7 @@
       saveState(); renderAll();
     }
     document.getElementById('modeBtn').addEventListener('click', () => { testing = false; renderCal(); calModal.classList.add('open'); });
+    document.getElementById('calGoBtn').addEventListener('click', () => { calModal.classList.remove('open'); openToday(); saveState(); renderAll(); window.scrollTo({ top: 0 }); });
     document.getElementById('closeCalBtn').addEventListener('click', () => calModal.classList.remove('open'));
     document.getElementById('retestBtn').addEventListener('click', () => { testing = true; renderCal(); testForm.scrollIntoView({ block: 'start' }); });
     calModal.addEventListener('click', e => {
