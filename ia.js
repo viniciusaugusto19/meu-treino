@@ -1,8 +1,9 @@
 // Treinador com IA: manda o pedido ao Gemini, mostra as mudanças e só aplica com um toque.
 (() => {
   const $ = id => document.getElementById(id);
-  const KEY = 'meu_treino_ia_chave', LAST = 'meu_treino_ia_ultima', MODEL = 'gemini-3.8-flash';
-  const URL_AI = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`;
+  const KEY = 'meu_treino_ia_chave', LAST = 'meu_treino_ia_ultima';
+  // Se o Gemini estiver cheio, espera e tenta de novo; depois passa para os modelos seguintes, mais leves.
+  const TRIES = [['gemini-3.8-flash', 0], ['gemini-3.8-flash', 3000], ['gemini-3.6-flash', 1000], ['gemini-3.5-flash-lite', 1000]];
   const CHIPS = [
     ['Incluir exercício', 'Quero incluir um exercício de '],
     ['Trocar exercício', 'Quero trocar o exercício '],
@@ -64,7 +65,7 @@ FORMATO DE CADA MUDANÇA
     }
   };
 
-  let photos = [], talk = [], busy = null, result = null;
+  let photos = [], talk = [], busy = null, result = null, waiting = '';
   const store = {
     get(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } },
     set(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); return true; } catch (e) { return false; } }
@@ -155,28 +156,43 @@ FORMATO DE CADA MUDANÇA
     const text = JSON.stringify(body || '');
     if (status === 401 || status === 403 || /API_KEY_INVALID|API key not valid/i.test(text)) return 'O Google não aceitou a chave. Apague e cole de novo, ou crie outra no AI Studio.';
     if (status === 429) return 'O limite do Gemini foi atingido. Espere um minuto. Se continuar, tente amanhã.';
-    if (status >= 500) return 'O Gemini está fora do ar ou cheio agora. Tente de novo em alguns minutos.';
+    if (status >= 500) return `O Gemini está cheio agora (erro ${status}). Tentei em três modelos. Suas fotos e seu texto continuam aqui: espere alguns minutos e toque de novo.`;
     return 'O Gemini não aceitou o pedido. Tente escrever de outro jeito.';
   }
+
+  const pause = (ms, signal) => new Promise((ok, fail) => {
+    const t = setTimeout(ok, ms);
+    signal.addEventListener('abort', () => { clearTimeout(t); fail(new DOMException('', 'AbortError')); }, { once: true });
+  });
 
   async function ask(text, images, signal) {
     const user = { role: 'user', parts: [...images.map(d => ({ inlineData: { mimeType: 'image/jpeg', data: d.split(',')[1] } })), { text }] };
     const contents = [...talk, { ...user, parts: [...user.parts.slice(0, -1), { text: `${context()}\n\nPEDIDO\n${text}` }] }];
-    let res;
-    try {
-      res = await fetch(URL_AI, {
-        method: 'POST', signal, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': store.get(KEY) },
-        body: JSON.stringify({ systemInstruction: { parts: [{ text: SYSTEM }] }, contents,
-          generationConfig: { responseFormat: { text: { mimeType: 'APPLICATION_JSON', schema: SCHEMA } } } })
-      });
-    } catch (e) { throw signal.aborted ? e : new Fail('Sem conexão com o Gemini. Confira a internet e tente de novo.'); }
-    const body = await res.json().catch(() => null);
-    if (!res.ok) throw new Fail(explain(res.status, body));
+    let res, body, first = null;
+    for (const [model, wait] of TRIES) {
+      if (wait) { waiting = 'O Gemini está cheio. Tentando de novo.'; paint(); await pause(wait, signal); }
+      const main = model === TRIES[0][0];
+      // Nos modelos reserva o formato vai escrito no pedido, sem depender do recurso de resposta estruturada.
+      const system = main ? SYSTEM : `${SYSTEM}\n\nResponda só com um objeto JSON que siga este esquema:\n${JSON.stringify(SCHEMA)}`;
+      try {
+        res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+          method: 'POST', signal, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': store.get(KEY) },
+          body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents,
+            ...(main && { generationConfig: { responseFormat: { text: { mimeType: 'APPLICATION_JSON', schema: SCHEMA } } } }) })
+        });
+      } catch (e) { throw signal.aborted ? e : new Fail('Sem conexão com o Gemini. Confira a internet e tente de novo.'); }
+      body = await res.json().catch(() => null);
+      if (res.ok) break;
+      first = first || explain(res.status, body);
+      // Cheio, no limite ou modelo indisponível: tenta o próximo. Chave recusada: para aqui.
+      if (!(res.status >= 500 || res.status === 429 || (res.status === 404 && !main))) break;
+    }
+    if (!res.ok) throw new Fail(first);
     const parts = body?.candidates?.[0]?.content?.parts;
     if (!Array.isArray(parts)) throw new Fail(images.length ? 'O Google não quis analisar esta foto. Tente outra, de short e com boa luz.' : 'O Gemini não respondeu a este pedido. Tente escrever de outro jeito.');
     const raw = parts.filter(p => !p.thought).map(p => p.text || '').join('');
     let data;
-    try { data = JSON.parse(raw); } catch (e) { throw new Fail('A resposta veio incompleta. Tente de novo.'); }
+    try { data = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)); } catch (e) { throw new Fail('A resposta veio incompleta. Tente de novo.'); }
     if (!isObj(data) || typeof data.resposta !== 'string') throw new Fail('A resposta veio incompleta. Tente de novo.');
     // A conversa segue sem as fotos e sem repetir o treino.
     talk = [...talk, { role: 'user', parts: [{ text: images.length ? `${text} (enviei ${images.length} foto(s))` : text }] }, { role: 'model', parts: [{ text: raw }] }].slice(-6);
@@ -188,9 +204,9 @@ FORMATO DE CADA MUDANÇA
     const text = $('aiText').value.trim() || (photos.length ? 'Analise meu shape pelas fotos e diga o que priorizar no treino.' : '');
     $('aiError').textContent = '';
     if (!text) { $('aiError').textContent = 'Escreva o que você quer mudar ou coloque uma foto.'; return $('aiText').focus(); }
-    busy = new AbortController();
+    busy = new AbortController(); waiting = '';
     let late = false;
-    const limit = setTimeout(() => { late = true; busy.abort(); }, 90000);
+    const limit = setTimeout(() => { late = true; busy.abort(); }, 180000);
     paint();
     try {
       const data = await ask(text, photos, busy.signal);
@@ -227,7 +243,7 @@ FORMATO DE CADA MUDANÇA
     const has = Boolean(store.get(KEY)), custom = Object.keys(state.plan).length > 0;
     $('aiKeyForm').hidden = has; $('aiMain').hidden = !has; $('aiFoot').hidden = !has;
     $('aiSend').textContent = busy ? 'Parar' : photos.length ? 'Analisar' : 'Enviar';
-    $('aiStatus').textContent = busy ? 'Pensando. Pode levar até um minuto.' : '';
+    $('aiStatus').textContent = busy ? waiting || 'Pensando. Pode levar até um minuto.' : '';
     $('aiText').disabled = Boolean(busy);
     $('aiPhotoBtn').disabled = Boolean(busy) || photos.length >= 3;
     $('aiPhotoBtn').textContent = photos.length ? `Colocar outra foto (${photos.length} de 3)` : 'Colocar foto do shape';
