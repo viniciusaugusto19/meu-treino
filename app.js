@@ -210,6 +210,45 @@
 
     const STORAGE_KEY = 'meu_treino_sup_inf_v4';
     const OLD_KEY = 'meu_treino_sup_inf_v3';
+    // Mudanças feitas pelo treinador com IA. O treino original fica em BASE e nunca é alterado.
+    const BASE = Object.fromEntries(WORKOUTS.map(w => [w.id, w.exercises.slice()]));
+    const BASE_EX = Object.fromEntries(Object.values(BASE).flat().map(ex => [ex.id, ex]));
+    const UNITS = { reps: ' reps', lado: ' reps/lado', seg: 's', min: ' min' };
+    const MAX_EX = 8;
+    const between = (v, lo, hi) => { const n = Math.round(Number(v)); return n >= lo && n <= hi ? n : null; };
+    // Guarda só campos conhecidos. ref aponta para um exercício do treino original.
+    function cleanEntry(e) {
+      if (!isObj(e) || !/^[a-zA-Z0-9_]{1,60}$/.test(e.id)) return null;
+      const s = (v, n) => String(v == null ? '' : v).trim().slice(0, n), out = { id: e.id };
+      const sets = between(e.sets, 1, 6), min = between(e.min, 1, 180), max = between(e.max, 1, 180), rest = between(e.rest, 15, 300);
+      if (sets) out.sets = sets;
+      if (min && max && max >= min && Object.hasOwn(UNITS, e.unit)) Object.assign(out, { min, max, unit: e.unit });
+      if (rest) out.rest = rest;
+      if (Object.hasOwn(BASE_EX, e.id)) return out;
+      if (Object.hasOwn(BASE_EX, e.ref || '')) return { ...out, ref: e.ref };
+      if (!s(e.name, 80) || !out.sets || !out.min) return null;
+      return { rest: 90, ...out, name: s(e.name, 80), tip: s(e.tip, 240), muscle: s(e.muscle, 60), anim: Object.hasOwn(SCENES, e.anim) ? e.anim : '',
+        posture: (Array.isArray(e.posture) ? e.posture : []).filter(isObj).slice(0, 4).map(q => ({ ok: Boolean(q.ok), text: s(q.text, 120) })) };
+    }
+    function cleanPlan(raw) {
+      const plan = {};
+      if (isObj(raw)) Object.keys(BASE).forEach(day => {
+        if (!Array.isArray(raw[day])) return;
+        const seen = new Set(), list = raw[day].map(cleanEntry).filter(e => e && !seen.has(e.id) && seen.add(e.id)).slice(0, MAX_EX);
+        if (list.length) plan[day] = list;
+      });
+      return plan;
+    }
+    function toExercise(e) {
+      const base = BASE_EX[e.id] || BASE_EX[e.ref];
+      const ex = base ? { ...base, id: e.id } : { id: e.id, name: e.name, tip: e.tip, muscle: e.muscle, animType: e.anim, posture: e.posture,
+        yt: `https://www.youtube.com/results?search_query=${encodeURIComponent(e.name + ' execução correta')}` };
+      if (e.sets && e.sets !== ex.sets) { ex.sets = e.sets; delete ex.minSets; }
+      if (e.min) { ex.reps = `${e.min === e.max ? e.min : `${e.min}–${e.max}`}${UNITS[e.unit]}`; delete ex.top; if (e.unit === 'reps' || e.unit === 'lado') ex.top = e.max; }
+      if (e.rest) { ex.timerSec = e.rest; ex.restLabel = `${e.rest}s`; }
+      return ex;
+    }
+    function applyPlan(plan) { WORKOUTS.forEach(w => { w.exercises = plan[w.id] ? plan[w.id].map(toExercise) : BASE[w.id].slice(); }); }
     const WEEKDAY = { 1: 'supA', 2: 'infA', 4: 'supB', 5: 'infA' };
     const DAY_NAMES = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
     // Treino de hoje ou, em dia de descanso, o próximo.
@@ -229,8 +268,11 @@
 
     // Aceita só o formato esperado, inclusive em backup restaurado.
     function cleanState(raw) {
-      const out = { activeDayId: 'supA', checks: {}, notes: {}, sessions: {}, history: [], autoRest: true, food: {}, goal: 120, goalK: 0, weights: {} };
+      const out = { activeDayId: 'supA', checks: {}, notes: {}, sessions: {}, history: [], autoRest: true, food: {}, goal: 120, goalK: 0, weights: {}, plan: {}, planBefore: null };
+      out.plan = cleanPlan(isObj(raw) ? raw.plan : null);
+      applyPlan(out.plan);
       if (!isObj(raw)) return out;
+      if (isObj(raw.planBefore)) out.planBefore = cleanPlan(raw.planBefore);
       const day = id => WORKOUTS.some(w => w.id === id);
       const txt = v => String(v == null ? '' : v).slice(0, 60);
       if (day(raw.activeDayId)) out.activeDayId = raw.activeDayId;
@@ -254,17 +296,22 @@
         const ses = isObj(raw.sessions) && raw.sessions[w.id];
         if (isObj(ses) && /^\d{4}-\d\d-\d\d$/.test(ses.date) && Number.isFinite(ses.last)) out.sessions[w.id] = { date: ses.date, last: ses.last };
         w.exercises.forEach(ex => {
-          const c = isObj(raw.checks) && raw.checks[ex.id], n = isObj(raw.notes) && raw.notes[ex.id];
+          const c = isObj(raw.checks) && raw.checks[ex.id];
           if (Array.isArray(c)) out.checks[ex.id] = Array.from({ length: ex.sets }, (_, i) => Boolean(c[i]));
-          if (isObj(n)) out.notes[ex.id] = { weight: txt(n.weight), reps: txt(n.reps) };
         });
+      });
+      // Exercício que saiu do treino mantém carga e histórico, para o caso de voltar.
+      const known = id => /^[a-zA-Z0-9_]{1,60}$/.test(id);
+      if (isObj(raw.notes)) Object.keys(raw.notes).filter(known).slice(0, 200).forEach(id => {
+        const n = raw.notes[id];
+        if (isObj(n)) out.notes[id] = { weight: txt(n.weight), reps: txt(n.reps) };
       });
       if (Array.isArray(raw.history)) raw.history.forEach(h => {
         if (!isObj(h) || !/^\d{4}-\d\d-\d\d$/.test(h.date) || !day(h.dayId) || !isObj(h.items)) return;
         const items = {};
-        WORKOUTS.find(w => w.id === h.dayId).exercises.forEach(ex => {
-          const it = h.items[ex.id];
-          if (isObj(it)) items[ex.id] = { sets: Number(it.sets) || 0, weight: txt(it.weight), reps: txt(it.reps) };
+        Object.keys(h.items).filter(known).slice(0, 30).forEach(id => {
+          const it = h.items[id];
+          if (isObj(it)) items[id] = { sets: Number(it.sets) || 0, weight: txt(it.weight), reps: txt(it.reps) };
         });
         out.history.push({ date: h.date, dayId: h.dayId, items });
       });
@@ -283,8 +330,11 @@
       const now = Date.now();
       const ses = state.sessions[workout.id] || (state.sessions[workout.id] = { date: dateKey(), last: now });
       ses.last = now;
-      state.history = state.history.filter(h => !(h.date === ses.date && h.dayId === workout.id));
+      const same = h => h.date === ses.date && h.dayId === workout.id, before = state.history.find(same);
+      state.history = state.history.filter(h => !same(h));
       const items = {};
+      // Séries de um exercício trocado no meio do treino continuam valendo.
+      if (before) Object.keys(before.items).filter(id => !workout.exercises.some(ex => ex.id === id)).forEach(id => { items[id] = before.items[id]; });
       workout.exercises.forEach(ex => {
         const sets = doneSets(ex), n = state.notes[ex.id] || {};
         if (sets) items[ex.id] = { sets, weight: n.weight || '', reps: n.reps || '' };
@@ -428,19 +478,19 @@
             ${i + 1}
           </button>
         `).join('');
-        const postureHtml = ex.posture.map(p => `<li class="${p.ok ? 'good' : 'bad'}">${p.text}</li>`).join('');
+        const postureHtml = ex.posture.map(p => `<li class="${p.ok ? 'good' : 'bad'}">${esc(p.text)}</li>`).join('');
 
         const nSets = ex.minSets ? `${ex.minSets}–${ex.sets}` : ex.sets;
         const volume = ex.sets === 1 ? `<b>${ex.reps}</b>` : `<b>${nSets} séries × ${ex.reps}</b>, descanso de ${ex.restLabel}`;
         return `
           <article class="ex-card ${allDone ? 'all-done' : ''}">
-            <button type="button" class="figure" data-toggle-anim="${ex.id}" aria-expanded="false" aria-label="Ver o movimento de ${esc(ex.name)}">
-              <canvas id="canvas-${ex.id}" class="motion-canvas"></canvas>
-              <span class="muscle-tag">${ex.muscle}</span>
-              <span class="play-tag">Ver movimento</span>
+            <button type="button" class="figure ${ex.animType ? '' : 'plain'}" data-toggle-anim="${ex.id}" aria-expanded="false" aria-label="Ver o movimento de ${esc(ex.name)}">
+              ${ex.animType ? `<canvas id="canvas-${ex.id}" class="motion-canvas"></canvas>` : ''}
+              <span class="muscle-tag">${esc(ex.muscle)}</span>
+              <span class="play-tag">${ex.animType ? 'Ver movimento' : 'Como fazer'}</span>
             </button>
             <div id="anim-panel-${ex.id}" class="anim-panel">
-              <span id="phase-label-${ex.id}" class="phase-label">Descida (3s)</span>
+              ${ex.animType ? `<span id="phase-label-${ex.id}" class="phase-label">Descida (3s)</span>
               <div class="phase-track"><div id="phase-bar-${ex.id}" class="phase-bar"></div></div>
               <div class="anim-controls">
                 <button type="button" data-pause-anim="${ex.id}" class="ctrl-btn">Pausar</button>
@@ -448,17 +498,17 @@
                   <button type="button" data-speed-anim="${ex.id}" data-speed="0.5" class="speed-btn">Lento</button>
                   <button type="button" data-speed-anim="${ex.id}" data-speed="1" class="speed-btn active">Normal</button>
                 </div>
-              </div>
+              </div>` : ''}
               <ul class="posture-list">${postureHtml}</ul>
               <a href="${ex.yt}" target="_blank" rel="noopener noreferrer" class="yt-link">Ver vídeo no YouTube</a>
             </div>
             <div class="ex-body">
               <p class="ex-volume">${volume}</p>
-              <h3 class="ex-name">${ex.name}</h3>
-              <p class="ex-tip">${ex.tip}</p>
+              <h3 class="ex-name">${esc(ex.name)}</h3>
+              <p class="ex-tip">${esc(ex.tip)}</p>
               <div class="sets-row">
                 ${setsHtml}
-                ${ex.sets > 1 ? `<button type="button" data-timer="${ex.timerSec}" data-label="${ex.name.split(' ')[0]}" class="btn-rest">Descansar ${ex.timerSec}s</button>` : ''}
+                ${ex.sets > 1 ? `<button type="button" data-timer="${ex.timerSec}" data-label="${esc(ex.name.split(' ')[0])}" class="btn-rest">Descansar ${ex.timerSec}s</button>` : ''}
               </div>
               ${lastTimeHtml(ex, workout)}
               <div class="notes-grid">
@@ -508,11 +558,12 @@
         btn.addEventListener('click', () => {
           const exId = btn.dataset.toggleAnim, inst = animInstances[exId];
           const panel = document.getElementById(`anim-panel-${exId}`);
-          if (!panel || !inst) return;
+          if (!panel) return;
           const isOpen = panel.classList.toggle('open');
           btn.classList.toggle('open', isOpen);
           btn.setAttribute('aria-expanded', isOpen);
-          btn.querySelector('.play-tag').textContent = isOpen ? 'Fechar' : 'Ver movimento';
+          btn.querySelector('.play-tag').textContent = isOpen ? 'Fechar' : inst ? 'Ver movimento' : 'Como fazer';
+          if (!inst) return;
           if (isOpen) inst.start(272);
           else { inst.stop(); inst.still(202); }
         });
@@ -643,7 +694,7 @@
     document.getElementById('cancelResetBtn').addEventListener('click', () => confirmModal.classList.remove('open'));
     document.getElementById('confirmResetBtn').addEventListener('click', () => {
       const workout = WORKOUTS.find(w => w.id === state.activeDayId);
-      if (workout) { workout.exercises.forEach(ex => { state.checks[ex.id] = Array(ex.sets).fill(false); }); recordSession(workout); delete state.sessions[workout.id]; saveState(); stopAllAnimations(); renderAll(); }
+      if (workout) { workout.exercises.forEach(ex => { state.checks[ex.id] = Array(ex.sets).fill(false); }); const day = (state.sessions[workout.id] || {}).date; state.history = state.history.filter(h => !(h.date === day && h.dayId === workout.id)); delete state.sessions[workout.id]; saveState(); stopAllAnimations(); renderAll(); }
       confirmModal.classList.remove('open');
     });
 
@@ -683,8 +734,8 @@
         const raw = JSON.parse(await f.text());
         if (!isObj(raw) || !Array.isArray(raw.history)) throw new Error('formato');
         try { localStorage.setItem(STORAGE_KEY + '_antes', JSON.stringify(state)); } catch (e) {}
-        const keep = { food: state.food, goal: state.goal, goalK: state.goalK, weights: state.weights };
-        state = cleanState(raw); ['food', 'goal', 'goalK', 'weights'].forEach(k => { if (!(k in raw)) state[k] = keep[k]; }); rollover(); saveState(); stopAllAnimations(); renderAll(); renderHistory();
+        ['food', 'goal', 'goalK', 'weights', 'plan', 'planBefore'].forEach(k => { if (!(k in raw)) raw[k] = state[k]; });
+        state = cleanState(raw); rollover(); saveState(); stopAllAnimations(); renderAll(); renderHistory();
         backupMsg.textContent = 'Cópia restaurada.';
       } catch (e) { backupMsg.textContent = 'Este arquivo não é uma cópia do Meu Treino. Nada foi alterado.'; }
     });
